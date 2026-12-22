@@ -64,6 +64,12 @@ export interface LeaderboardDataset {
   isSample: boolean;
 }
 
+/** Body of GET /api/v1/leaderboard. */
+export interface LeaderboardResponse {
+  dataset: LeaderboardDataset;
+  models: LeaderboardModel[];
+}
+
 /* ------------------------------------------------------------------ */
 /* Routing                                                             */
 /* ------------------------------------------------------------------ */
