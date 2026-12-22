@@ -83,6 +83,23 @@ export function simulatedBalance(address: string, isDemo: boolean): number {
   return SIMULATED_BALANCES[h % SIMULATED_BALANCES.length];
 }
 
+/** Body of GET /api/v1/token/tier. */
+export interface TokenTierResponse {
+  /** The wallet address, in checksummed form. */
+  address: string;
+  /** $TRIAGE held, in whole tokens. */
+  balance: number;
+  /** Discount tier the balance qualifies for, or null below Starter. */
+  tier: DiscountTier | null;
+  /** The next tier up, or null at the top tier. */
+  nextTier: DiscountTier | null;
+  /** $TRIAGE still needed to reach nextTier (0 at the top tier). */
+  toNextTier: number;
+  isDemo: boolean;
+  /** True while balances are sandbox values, not read on-chain. */
+  simulated: boolean;
+}
+
 /* ------------------------------------------------------------------ */
 /* Spend calculator                                                    */
 /* ------------------------------------------------------------------ */

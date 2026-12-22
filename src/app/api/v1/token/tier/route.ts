@@ -1,0 +1,48 @@
+/**
+ * GET /api/v1/token/tier?address=0x...
+ *
+ * Returns a wallet's $TRIAGE balance and the fee-discount tier it earns
+ * (Starter 25%, Builder 30%, Scale 35%).
+ *
+ * SIMULATED: the token isn't deployed, so the balance is the same stable
+ * sandbox value the /token page shows. At launch, swap simulatedBalance()
+ * for an on-chain read and set `simulated` to false.
+ */
+import { NextResponse } from "next/server";
+import { getAddress, isAddress } from "viem";
+import { nextTier, simulatedBalance, tierForBalance, type TokenTierResponse } from "@/lib/token";
+import { DEMO_ADDRESS } from "@/lib/demo-wallet";
+import { apiError } from "@/lib/api";
+
+export function GET(req: Request) {
+  const raw = new URL(req.url).searchParams.get("address")?.trim();
+  if (!raw) {
+    return apiError(400, "invalid_request", "Add the wallet address, e.g. ?address=0x….", [
+      { field: "address", message: "The address is missing." },
+    ]);
+  }
+  // strict: false accepts all-lowercase addresses as well as checksummed ones.
+  if (!isAddress(raw, { strict: false })) {
+    return apiError(400, "invalid_request", "That isn't a valid wallet address.", [
+      { field: "address", message: "Use a 0x address with 40 hex characters." },
+    ]);
+  }
+
+  const address = getAddress(raw);
+  const isDemo = address === DEMO_ADDRESS;
+  const balance = simulatedBalance(address, isDemo);
+  const next = nextTier(balance);
+
+  const body: TokenTierResponse = {
+    address,
+    balance,
+    tier: tierForBalance(balance),
+    nextTier: next,
+    toNextTier: next ? next.minBalance - balance : 0,
+    isDemo,
+    simulated: true,
+  };
+  return NextResponse.json(body, {
+    headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" },
+  });
+}
