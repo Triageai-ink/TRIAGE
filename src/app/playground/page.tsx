@@ -1,23 +1,29 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import PageShell from "@/components/PageShell";
-import ComingSoon from "@/components/ComingSoon";
-import SelectedModel from "./SelectedModel";
+import PlaygroundHeader from "@/components/router/PlaygroundHeader";
+import RouterPlayground from "@/components/router/RouterPlayground";
 
-export const metadata: Metadata = { title: "Playground" };
+export const metadata: Metadata = {
+  title: "Smart Router Playground",
+  description:
+    "See how TRIAGE routes crypto prompts by risk: complexity tier, selected model, cost against a frontier baseline and live failover.",
+};
 
 export default function PlaygroundPage() {
   return (
-    <PageShell label="Playground">
-      <ComingSoon
-        eyebrow="Playground"
-        title="Test a model against crypto traps"
-        description="Send your own honeypots, phishing approvals and contract code to any model and see how it responds."
+    <PageShell label="Smart Router Playground">
+      {/* Reading ?model= opts the playground into client rendering */}
+      <Suspense
+        fallback={
+          <>
+            <PlaygroundHeader />
+            <div className="lb-panel lb-loading">Loading playground…</div>
+          </>
+        }
       >
-        <Suspense fallback={null}>
-          <SelectedModel />
-        </Suspense>
-      </ComingSoon>
+        <RouterPlayground />
+      </Suspense>
     </PageShell>
   );
 }

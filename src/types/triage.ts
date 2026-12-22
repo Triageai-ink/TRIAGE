@@ -106,13 +106,40 @@ export interface RouteDecision {
   tier: ComplexityTierId;
   /** Complexity score the classifier assigned, 0–1. */
   complexity: number;
+  /** Short labels for what the classifier picked up on, e.g. "token approval". */
+  signals: string[];
+  /** The model that served the request (the backup, if failover happened). */
   selectedModelId: string;
-  /** Ordered fallbacks if the selected model fails or times out. */
+  /** Ordered fallbacks still available if the selected model fails or times out. */
   fallbackModelIds: string[];
+  /** True when the first-choice model failed and a backup served the request. */
+  fallbackUsed: boolean;
+  /** The first-choice model that failed, when fallbackUsed is true. */
+  failedModelId?: string;
   reason: string;
+  tokens: { input: number; output: number };
+  /** Cost of this request in USD, after any payment discount. */
   estimatedCostUsd: number;
   estimatedLatencyMs: number;
+  /** The frontier model used as the price reference. */
+  baselineModelId: string;
+  /** What the same request would cost on the frontier baseline, in USD. */
+  baselineCostUsd: number;
+  /** (baseline − estimated) ÷ baseline, as a percentage, 0–100. */
+  savingsPct: number;
+  /** Payment discount applied to estimatedCostUsd, as a percentage (0 if none). */
+  paymentDiscountPct: number;
   decidedAt: string;
+}
+
+/** Body of POST /api/v1/router/simulate (served in the browser until Step 6). */
+export interface RouterSimulateRequest {
+  prompt: string;
+  policyId: string;
+  /** Pay with $TRIAGE for the payment discount. */
+  payWithTriage: boolean;
+  /** Force the first-choice model to fail so the fallback path can be previewed. */
+  simulateFailover: boolean;
 }
 
 /* ------------------------------------------------------------------ */

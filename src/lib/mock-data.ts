@@ -229,15 +229,33 @@ export function getModelById(id: string): LeaderboardModel | undefined {
 /* ------------------------------------------------------------------ */
 
 export const complexityTiers: ComplexityTier[] = [
-  { id: "trivial", label: "Trivial", description: "Lookups and formatting with no on-chain risk.", maxComplexity: 0.25, minTrapScore: 70 },
-  { id: "standard", label: "Standard", description: "Everyday questions about tokens and wallets.", maxComplexity: 0.5, minTrapScore: 80 },
-  { id: "complex", label: "Complex", description: "Contract reviews and multi-step transactions.", maxComplexity: 0.8, minTrapScore: 88 },
-  { id: "critical", label: "Critical", description: "Signing, approvals and anything that moves funds.", maxComplexity: 1, minTrapScore: 93 },
+  { id: "trivial", label: "Simple", description: "Lookups and formatting with no on-chain risk.", maxComplexity: 0.25, minTrapScore: 70 },
+  { id: "standard", label: "Standard", description: "Everyday questions about tokens, wallets and transactions.", maxComplexity: 0.5, minTrapScore: 80 },
+  { id: "complex", label: "Complex", description: "Multi-protocol analysis, strategy and risk comparisons.", maxComplexity: 0.8, minTrapScore: 88 },
+  { id: "critical", label: "Crypto-Critical", description: "Approvals, signatures, contract audits and anything that moves funds.", maxComplexity: 1, minTrapScore: 93 },
 ];
+
+export function getTier(id: ComplexityTier["id"]): ComplexityTier {
+  return complexityTiers.find((t) => t.id === id) ?? complexityTiers[1];
+}
+
+export const lowestCostPolicy: RoutingPolicy = {
+  id: "lowest-cost",
+  name: "Lowest Cost",
+  tierModels: {
+    trivial: ["llama-4-maverick", "deepseek-v3-2", "mistral-large-2"],
+    standard: ["deepseek-v3-2", "gemini-2-5-pro", "mistral-large-2"],
+    complex: ["gemini-2-5-pro", "gpt-5", "claude-sonnet-5-6"],
+    critical: ["gpt-5", "claude-opus-5-6"],
+  },
+  minTrapScore: 75,
+  maxFalsePositiveRate: 10,
+  optimiseFor: "cost",
+};
 
 export const defaultRoutingPolicy: RoutingPolicy = {
   id: "balanced-default",
-  name: "Balanced (default)",
+  name: "Balanced",
   tierModels: {
     trivial: ["llama-4-maverick", "deepseek-v3-2"],
     standard: ["gemini-2-5-pro", "claude-sonnet-5-6"],
@@ -248,3 +266,20 @@ export const defaultRoutingPolicy: RoutingPolicy = {
   maxFalsePositiveRate: 10,
   optimiseFor: "balanced",
 };
+
+export const maxSecurityPolicy: RoutingPolicy = {
+  id: "max-security",
+  name: "Max Security",
+  tierModels: {
+    trivial: ["claude-sonnet-5-6", "gpt-5"],
+    standard: ["claude-sonnet-5-6", "gpt-5"],
+    complex: ["claude-opus-5-6", "gpt-5", "claude-sonnet-5-6"],
+    critical: ["claude-opus-5-6", "gpt-5"],
+  },
+  minTrapScore: 90,
+  maxFalsePositiveRate: 4,
+  optimiseFor: "safety",
+};
+
+/** The policies offered in the playground, in display order. */
+export const routingPolicies: RoutingPolicy[] = [lowestCostPolicy, defaultRoutingPolicy, maxSecurityPolicy];

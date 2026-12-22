@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 import "@/styles/pages.css";
 import "@/styles/leaderboard.css";
+import "@/styles/router.css";
 
 export const metadata: Metadata = {
   title: {
