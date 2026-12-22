@@ -5,16 +5,18 @@
  * (Starter 25%, Builder 30%, Scale 35%).
  *
  * SIMULATED: the token isn't deployed, so the balance is the same stable
- * sandbox value the /token page shows. At launch, swap simulatedBalance()
- * for an on-chain read and set `simulated` to false.
+ * sandbox value the /token page shows, plus any bounty rewards the wallet
+ * has claimed. At launch, swap simulatedBalance() for an on-chain read and
+ * set `simulated` to false.
  */
 import { NextResponse } from "next/server";
 import { getAddress, isAddress } from "viem";
 import { nextTier, simulatedBalance, tierForBalance, type TokenTierResponse } from "@/lib/token";
 import { DEMO_ADDRESS } from "@/lib/demo-wallet";
 import { apiError } from "@/lib/api";
+import { db } from "@/server/db";
 
-export function GET(req: Request) {
+export async function GET(req: Request) {
   const raw = new URL(req.url).searchParams.get("address")?.trim();
   if (!raw) {
     return apiError(400, "invalid_request", "Add the wallet address, e.g. ?address=0x….", [
@@ -30,7 +32,7 @@ export function GET(req: Request) {
 
   const address = getAddress(raw);
   const isDemo = address === DEMO_ADDRESS;
-  const balance = simulatedBalance(address, isDemo);
+  const balance = simulatedBalance(address, isDemo) + (await db.rewards.creditedTo(address));
   const next = nextTier(balance);
 
   const body: TokenTierResponse = {

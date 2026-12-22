@@ -236,3 +236,17 @@ export interface ScamTestSubmission {
   /** $TRIAGE reward: paid once verified, an estimate before that. */
   rewardTriage: number;
 }
+
+/** Body of GET /api/v1/bounties/submissions. */
+export interface ListSubmissionsResponse {
+  submissions: ScamTestSubmission[];
+}
+
+/** Body of POST /api/v1/bounties/submissions/{id}/claim. */
+export interface ClaimSubmissionResponse {
+  submission: ScamTestSubmission;
+  /** $TRIAGE credited by this claim. */
+  creditedTriage: number;
+  /** All $TRIAGE the wallet has been credited from claims so far. */
+  totalCreditedTriage: number;
+}

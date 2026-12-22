@@ -1,0 +1,63 @@
+/**
+ * /api/v1/bounties/submissions: scam-test bounty submissions.
+ *
+ *   GET  [?submittedBy=0x…] [&status=verified] → { submissions }, newest first
+ *   POST { category, title, payload, expectedVerdict, expectedBehaviour,
+ *          submittedBy: "0x…", chain? } → 201 ScamTestSubmission
+ *
+ * New submissions start "pending", with the category's reward as the
+ * estimate. SANDBOX: stored in server memory (src/server/db), seeded with the
+ * same sample rows as the /token page.
+ */
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { isAddress } from "viem";
+import type { ListSubmissionsResponse, ScamTestSubmission, SubmissionStatus } from "@/types/triage";
+import { bountyCategory, submissionSchema } from "@/lib/token";
+import { apiError, parseJsonBody, walletAddress } from "@/lib/api";
+import { db } from "@/server/db";
+
+const STATUSES: SubmissionStatus[] = ["pending", "under-review", "verified", "claimed", "rejected"];
+
+/** The /token form's rules, plus the submitter's wallet (the form requires one too). */
+const createSchema = submissionSchema.extend({
+  submittedBy: walletAddress,
+  chain: z.string().trim().min(1).max(32, "Keep the chain name under 32 characters.").optional(),
+});
+
+export async function GET(req: Request) {
+  const q = new URL(req.url).searchParams;
+  const submittedBy = q.get("submittedBy")?.trim() || undefined;
+  const status = q.get("status")?.trim() || undefined;
+
+  if (submittedBy && !isAddress(submittedBy, { strict: false })) {
+    return apiError(400, "invalid_request", "submittedBy must be a 0x wallet address.", [
+      { field: "submittedBy", message: "Use a 0x wallet address with 40 hex characters." },
+    ]);
+  }
+  if (status && !STATUSES.includes(status as SubmissionStatus)) {
+    return apiError(400, "invalid_request", `status must be one of: ${STATUSES.join(", ")}.`, [
+      { field: "status", message: `Unknown status "${status}".` },
+    ]);
+  }
+
+  const body: ListSubmissionsResponse = {
+    submissions: await db.submissions.list({ submittedBy, status: status as SubmissionStatus | undefined }),
+  };
+  return NextResponse.json(body, {
+    headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" },
+  });
+}
+
+export async function POST(req: Request) {
+  const parsed = await parseJsonBody(req, createSchema);
+  if ("response" in parsed) return parsed.response;
+
+  const submission: ScamTestSubmission = await db.submissions.create({
+    ...parsed.data,
+    submittedAt: new Date().toISOString(),
+    status: "pending",
+    rewardTriage: bountyCategory(parsed.data.category).reward,
+  });
+  return NextResponse.json(submission, { status: 201, headers: { "Cache-Control": "no-store" } });
+}

@@ -5,7 +5,8 @@
  *   { "error": { "code": "invalid_request", "message": "...", "issues": [...] } }
  */
 import { NextResponse } from "next/server";
-import type { z } from "zod";
+import { z } from "zod";
+import { getAddress, isAddress } from "viem";
 
 export interface ApiIssue {
   /** Which field the problem is in, e.g. "prompt". Empty for the whole body. */
@@ -20,6 +21,30 @@ export interface ApiError {
 export function apiError(status: number, code: string, message: string, issues?: ApiIssue[]) {
   const body: ApiError = { error: { code, message, ...(issues ? { issues } : {}) } };
   return NextResponse.json(body, { status });
+}
+
+/** Header that says whose API keys a request is about. */
+export const OWNER_HEADER = "X-Triage-Owner";
+const OWNER_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+/**
+ * SANDBOX stand-in for sign-in: the caller names itself with an owner id
+ * (8–64 letters, digits, - or _), and only sees and changes its own keys.
+ * It is not secret and proves nothing; replace it with real accounts
+ * (the signed-in user's id) before launch.
+ */
+export function readOwner(req: Request): { ownerId: string } | { response: NextResponse<ApiError> } {
+  const ownerId = req.headers.get(OWNER_HEADER)?.trim();
+  if (!ownerId || !OWNER_RE.test(ownerId)) {
+    return {
+      response: apiError(
+        401,
+        "missing_owner",
+        `Send an ${OWNER_HEADER} header with your owner id: 8 to 64 letters, digits, dashes or underscores.`,
+      ),
+    };
+  }
+  return { ownerId };
 }
 
 /**
@@ -43,3 +68,10 @@ export async function parseJsonBody<S extends z.ZodType>(
   }
   return { data: result.data };
 }
+
+/** A 0x wallet address in any letter case, returned in checksummed form. */
+export const walletAddress = z
+  .string({ error: "Send the wallet address as text." })
+  .trim()
+  .refine((v) => isAddress(v, { strict: false }), "Use a 0x wallet address with 40 hex characters.")
+  .transform((v) => getAddress(v));
