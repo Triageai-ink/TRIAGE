@@ -130,6 +130,20 @@ input, select, textarea { font: inherit; }
   text-shadow: 0 0 14px #000, 0 0 4px #000, 0 0 2px #000;
 }
 
+/* soft dark patch behind each page's header, where the silver streak crosses it */
+.page header { position: relative; isolation: isolate; }
+.page header::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -36px 0 -12px -36px;
+  max-width: 800px;
+  border-radius: 40px;
+  background: rgba(0, 0, 0, .78);
+  filter: blur(26px);
+  pointer-events: none;
+}
+
 /* phones: fit all five links on one row */
 @media (max-width: 600px) {
   .nav__links { gap: 12px; justify-content: space-between; }

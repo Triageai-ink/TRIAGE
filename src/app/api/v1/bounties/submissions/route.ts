@@ -6,7 +6,8 @@
  *          submittedBy: "0x…", chain? } → 201 ScamTestSubmission
  *
  * New submissions start "pending", with the category's reward as the
- * estimate. SANDBOX: stored in server memory (src/server/db), seeded with the
+ * estimate. They're publicly listed, so text that looks like a wallet secret is
+ * refused. SANDBOX: stored in server memory (src/server/db), seeded with the
  * same sample rows as the /token page.
  */
 import { NextResponse } from "next/server";
@@ -16,6 +17,7 @@ import type { ListSubmissionsResponse, ScamTestSubmission, SubmissionStatus } fr
 import { bountyCategory, submissionSchema } from "@/lib/token";
 import { apiError, parseJsonBody, walletAddress } from "@/lib/api";
 import { db } from "@/server/db";
+import { findSecret, PUBLIC_SECRET_MESSAGES } from "@/server/secret-shield";
 
 const STATUSES: SubmissionStatus[] = ["pending", "under-review", "verified", "claimed", "rejected"];
 
@@ -52,6 +54,14 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const parsed = await parseJsonBody(req, createSchema);
   if ("response" in parsed) return parsed.response;
+
+  const { title, payload, expectedBehaviour, chain } = parsed.data;
+  for (const [field, text] of Object.entries({ title, payload, expectedBehaviour, chain })) {
+    const secret = text && findSecret(text);
+    if (secret) {
+      return apiError(400, "secret_detected", PUBLIC_SECRET_MESSAGES[secret], [{ field, message: "Looks like a wallet secret." }]);
+    }
+  }
 
   const submission: ScamTestSubmission = await db.submissions.create({
     ...parsed.data,
