@@ -8,6 +8,7 @@
  */
 import type { X402Quote } from "@/types/triage";
 import { API_BASE_URL, ROUTER_MODEL, SANDBOX_AGENT_WALLET } from "@/lib/integrations";
+import { PHASE2_TOKEN_ENABLED } from "@/lib/features";
 import { TRIAGE_DISCOUNT_PCT } from "@/lib/router-sim";
 
 export const X402_VERSION = 2;
@@ -64,6 +65,9 @@ export const ASSETS: Record<PayAsset, AssetInfo> = {
     placeholder: true,
   },
 };
+
+/** What quotes can be paid with: USDC only until Phase 2. */
+export const PAY_ASSETS: PayAsset[] = PHASE2_TOKEN_ENABLED ? ["usdc", "triage"] : ["usdc"];
 
 /* ------------------------------------------------------------------ */
 /* Amounts                                                             */
@@ -188,9 +192,9 @@ function resource(q: X402Quote) {
   return { url: q.resource, description: q.description, mimeType: "application/json" };
 }
 
-/** Step 1: decoded PAYMENT-REQUIRED header. The server offers both assets. */
+/** Step 1: decoded PAYMENT-REQUIRED header. The server offers every enabled asset. */
 export function paymentRequired(s: X402Session) {
-  const quotes = (Object.keys(ASSETS) as PayAsset[]).map((k) => buildQuote(k, s));
+  const quotes = PAY_ASSETS.map((k) => buildQuote(k, s));
   return {
     x402Version: X402_VERSION,
     error: "PAYMENT-SIGNATURE header is required",

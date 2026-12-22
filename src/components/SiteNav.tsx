@@ -3,15 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { MouseEvent } from "react";
+import { LEADERBOARD_ENABLED, PHASE2_TOKEN_ENABLED } from "@/lib/features";
+import PhaseTeaser from "./PhaseTeaser";
 import WalletButton from "./wallet/WalletButton";
 
 export const NAV_LINKS = [
   { href: "/", label: "Home" },
-  { href: "/leaderboard", label: "Leaderboard" },
+  ...(LEADERBOARD_ENABLED ? [{ href: "/leaderboard", label: "Leaderboard" }] : []),
   { href: "/playground", label: "Playground" },
   { href: "/integrations", label: "Integrations" },
-  { href: "/token", label: "Token" },
-] as const;
+  ...(PHASE2_TOKEN_ENABLED ? [{ href: "/token", label: "Token" }] : []),
+];
 
 interface SiteNavProps {
   /**
@@ -54,10 +56,14 @@ export default function SiteNav({ onHome, solid = false }: SiteNavProps) {
             </Link>
           );
         })}
+        {!PHASE2_TOKEN_ENABLED && <PhaseTeaser />}
       </nav>
-      <div className="nav__wallet">
-        <WalletButton />
-      </div>
+      {/* The wallet is only used for token tiers and rewards */}
+      {PHASE2_TOKEN_ENABLED && (
+        <div className="nav__wallet">
+          <WalletButton />
+        </div>
+      )}
     </header>
   );
 }

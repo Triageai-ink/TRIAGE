@@ -5,6 +5,7 @@
  * deployed. Change them here and every snippet and config follows.
  */
 import { z } from "zod";
+import { LEADERBOARD_ENABLED } from "@/lib/features";
 
 export const API_BASE_URL = "https://api.triage.example/v1";
 export const MCP_SERVER_URL = "https://mcp.triage.example/mcp";
@@ -160,11 +161,15 @@ export const MCP_TOOLS: { name: string; args: string; description: string }[] = 
     args: "input, kind?",
     description: "Checks a token, contract, approval or signature request for honeypot, phishing and rug-pull patterns.",
   },
-  {
-    name: "get_leaderboard_top",
-    args: "category?, limit?",
-    description: "Returns the top models from the Crypto Trap Leaderboard, overall or by trap category.",
-  },
+  ...(LEADERBOARD_ENABLED
+    ? [
+        {
+          name: "get_leaderboard_top",
+          args: "category?, limit?",
+          description: "Returns the top models from the Crypto Trap Leaderboard, overall or by trap category.",
+        },
+      ]
+    : []),
 ];
 
 /* ------------------------------------------------------------------ */

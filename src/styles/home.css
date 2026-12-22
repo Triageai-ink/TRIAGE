@@ -50,6 +50,7 @@
 .hm-status.is-live { border-color: rgba(154, 107, 255, .45); }
 
 /* integration trio */
+.hm-trio { margin-top: auto; } /* stays at the bottom when the status strip is hidden */
 .hm-trio__list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

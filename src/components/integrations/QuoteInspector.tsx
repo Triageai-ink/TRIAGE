@@ -4,6 +4,7 @@ import { useId } from "react";
 import type { X402Quote } from "@/types/triage";
 import {
   ASSETS,
+  PAY_ASSETS,
   PRICE_PER_REQUEST_USD,
   TRIAGE_REFERENCE_PRICE_USD,
   formatUnits,
@@ -44,21 +45,25 @@ export default function QuoteInspector({ quote, asset, onAsset, secondsLeft, onN
           <span id={`${id}-asset`} className="ig-label">
             Pay with
           </span>
-          <div className="rt-seg ig-seg ig-seg--2" role="radiogroup" aria-labelledby={`${id}-asset`}>
-            {(Object.keys(ASSETS) as PayAsset[]).map((k) => (
-              <button
-                key={k}
-                type="button"
-                role="radio"
-                aria-checked={asset === k}
-                className={`lb-pill${asset === k ? " is-active" : ""}`}
-                onClick={() => onAsset(k)}
-              >
-                {ASSETS[k].label}
-                {ASSETS[k].discountPct > 0 && ` −${ASSETS[k].discountPct}%`}
-              </button>
-            ))}
-          </div>
+          {PAY_ASSETS.length > 1 ? (
+            <div className="rt-seg ig-seg ig-seg--2" role="radiogroup" aria-labelledby={`${id}-asset`}>
+              {PAY_ASSETS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={asset === k}
+                  className={`lb-pill${asset === k ? " is-active" : ""}`}
+                  onClick={() => onAsset(k)}
+                >
+                  {ASSETS[k].label}
+                  {ASSETS[k].discountPct > 0 && ` −${ASSETS[k].discountPct}%`}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="wl-net">{a.label}</span>
+          )}
 
           <div className="ig-amount" aria-live="polite">
             <span className="ig-amount__value">

@@ -1,5 +1,5 @@
 /**
- * GET /api/v1/x402/test-quote?asset=usdc|triage
+ * GET /api/v1/x402/test-quote?asset=usdc (or triage, once Phase 2 is on)
  *
  * Answers like a paid x402 endpoint that hasn't been paid yet: HTTP 402
  * Payment Required, a PAYMENT-REQUIRED header (base64 JSON, x402 v2) and a
@@ -10,10 +10,8 @@
  */
 import { NextResponse } from "next/server";
 import type { X402TestQuoteResponse } from "@/types/triage";
-import { ASSETS, buildQuote, encodeHeader, newSession, paymentRequired, type PayAsset } from "@/lib/x402";
+import { PAY_ASSETS, buildQuote, encodeHeader, newSession, paymentRequired, type PayAsset } from "@/lib/x402";
 import { apiError } from "@/lib/api";
-
-const ASSET_IDS = Object.keys(ASSETS) as PayAsset[];
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -23,8 +21,8 @@ const CORS = {
 
 export function GET(req: Request) {
   const asked = new URL(req.url).searchParams.get("asset")?.toLowerCase() ?? "usdc";
-  if (!ASSET_IDS.includes(asked as PayAsset)) {
-    return apiError(400, "invalid_request", `asset must be one of: ${ASSET_IDS.join(", ")}.`, [
+  if (!PAY_ASSETS.includes(asked as PayAsset)) {
+    return apiError(400, "invalid_request", `asset must be one of: ${PAY_ASSETS.join(", ")}.`, [
       { field: "asset", message: `Unknown asset "${asked}".` },
     ]);
   }

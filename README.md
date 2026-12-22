@@ -19,10 +19,21 @@ npm run dev
 | Route | What it is |
 | --- | --- |
 | `/` | Landing: logo intro → welcome (ENTER) → main screen. The intro plays once per browser session; `/#welcome` and `/#main` link straight to a screen. |
-| `/leaderboard` | Crypto Trap Leaderboard. Filters, search, sort and the open model live in the URL (`?category=&q=&sort=&dir=&model=`), so any view can be shared. |
+| `/leaderboard` | *Off by default, see [Launch switches](#launch-switches).* Crypto Trap Leaderboard. Filters, search, sort and the open model live in the URL (`?category=&q=&sort=&dir=&model=`), so any view can be shared. |
 | `/playground` | Smart Router Playground: starter prompts, policy / $TRIAGE discount / failover controls, routing-decision inspector and streamed response. Runs are simulated by default (10 per session); **Run Live Prompt** sends the prompt to a real model, with an optional key of your own; `?model=<id>` from the leaderboard shows a comparison banner. |
 | `/integrations` | Integrations Hub, tabs synced to `?tab=api\|mcp\|x402`: OpenAI-compatible quickstart (TypeScript, Python, cURL) and a simulated API-key manager; MCP config builder for Cursor, Claude Desktop or a custom agent; and an x402 handshake inspector (USDC on Base or $TRIAGE). Keys and payment traces are simulated in the browser. |
-| `/token` | $TRIAGE token page: wallet status and discount tier (25% Starter, 30% Builder, 35% Scale), a savings calculator that works without a wallet, and a scam-test submission form with a Submissions & Rewards table and simulated claims. Balances, thresholds, submissions and claims are sandbox data. |
+| `/token` | *Off by default, see [Launch switches](#launch-switches).* $TRIAGE token page: wallet status and discount tier (25% Starter, 30% Builder, 35% Scale), a savings calculator that works without a wallet, and a scam-test submission form with a Submissions & Rewards table and simulated claims. Balances, thresholds, submissions and claims are sandbox data. |
+
+## Launch switches
+
+Both are off unless set to `true`, in `.env.local` or your host's settings. They're read when the site is built, so rebuild or redeploy after changing one. The code is in `src/lib/features.ts`.
+
+| Variable | While it's off |
+| --- | --- |
+| `NEXT_PUBLIC_ENABLE_LEADERBOARD` | No links to the leaderboard, and `/leaderboard` redirects to `/`. |
+| `NEXT_PUBLIC_ENABLE_PHASE2_TOKEN` | No $TRIAGE mentions, discounts or wallet button, x402 quotes are USDC only, and `/token` redirects to `/`. The nav shows a "Coming Soon" teaser instead. |
+
+The API routes behind them (`/api/v1/leaderboard`, `/api/v1/token/tier`, `/api/v1/bounties/submissions`) keep answering either way.
 
 ## Live AI
 

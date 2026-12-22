@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useId } from "react";
 import type { RouteDecision } from "@/types/triage";
+import { PHASE2_TOKEN_ENABLED } from "@/lib/features";
 import { getModelById } from "@/lib/mock-data";
 import { SANDBOX_TOKEN_CAP, type LiveResult, type RunOutput, type RunPhase } from "./useRouterRun";
 
@@ -123,11 +124,13 @@ export default function StreamingOutput({
           <p className="rt-limit__title">Sandbox limit reached</p>
           <p className="rt-limit__text">
             You’ve used all {total} sandbox runs for this session. A new browser session starts the
-            count again. Paid routing with x402 and $TRIAGE is coming soon.
+            count again. Paid routing with x402 {PHASE2_TOKEN_ENABLED && "and $TRIAGE "}is coming soon.
           </p>
-          <Link className="lb-btn-ghost rt-limit__cta" href="/token">
-            About $TRIAGE
-          </Link>
+          {PHASE2_TOKEN_ENABLED && (
+            <Link className="lb-btn-ghost rt-limit__cta" href="/token">
+              About $TRIAGE
+            </Link>
+          )}
         </div>
       )}
     </section>
