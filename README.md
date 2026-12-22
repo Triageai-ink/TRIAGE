@@ -12,7 +12,7 @@ npm install
 npm run dev
 ```
 
-`npm run build` makes a production build; `npm run typecheck` runs the TypeScript checker.
+`npm test` runs the automated tests (no network or keys needed). `npm run build` makes a production build; `npm run typecheck` runs the TypeScript checker.
 
 ## Routes
 
@@ -20,9 +20,24 @@ npm run dev
 | --- | --- |
 | `/` | Landing: logo intro → welcome (ENTER) → main screen. The intro plays once per browser session; `/#welcome` and `/#main` link straight to a screen. |
 | `/leaderboard` | Crypto Trap Leaderboard. Filters, search, sort and the open model live in the URL (`?category=&q=&sort=&dir=&model=`), so any view can be shared. |
-| `/playground` | Smart Router Playground: starter prompts, policy / $TRIAGE discount / failover controls, routing-decision inspector and streamed response. All output is simulated in the browser (10 runs per session); `?model=<id>` from the leaderboard shows a comparison banner. |
+| `/playground` | Smart Router Playground: starter prompts, policy / $TRIAGE discount / failover controls, routing-decision inspector and streamed response. Runs are simulated by default (10 per session); **Run Live Prompt** sends the prompt to a real model, with an optional key of your own; `?model=<id>` from the leaderboard shows a comparison banner. |
 | `/integrations` | Integrations Hub, tabs synced to `?tab=api\|mcp\|x402`: OpenAI-compatible quickstart (TypeScript, Python, cURL) and a simulated API-key manager; MCP config builder for Cursor, Claude Desktop or a custom agent; and an x402 handshake inspector (USDC on Base or $TRIAGE). Keys and payment traces are simulated in the browser. |
 | `/token` | $TRIAGE token page: wallet status and discount tier (25% Starter, 30% Builder, 35% Scale), a savings calculator that works without a wallet, and a scam-test submission form with a Submissions & Rewards table and simulated claims. Balances, thresholds, submissions and claims are sandbox data. |
+
+## Live AI
+
+Everything works without a key: live requests then get a sandbox reply. To turn on real answers, copy `.env.example` to `.env.local` (or set it in your host's settings) and fill in `OPENROUTER_API_KEY`.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/v1/models` | Every OpenRouter model with provider, pricing, context length and a `fast` or `reasoning` tier. Filters: `?search=`, `?provider=`, `?tier=`. Cached for an hour; falls back to the last good list, then to the built-in models. |
+| `POST /api/v1/router/execute` | `{ prompt, mode: "auto" \| "manual", model?, byokKey?, byokProvider?, policyId? }` → `{ reply, modelUsed, routeDecision, live }`. Blocks wallet secrets, picks a model, and moves to a backup if one fails. |
+
+- `src/server/secret-shield.ts`: refuses prompts that look like they contain a seed phrase or private key. Call it in any new route that sends text to an AI provider.
+- `src/server/models.ts`: the live catalogue, and the names used to call each leaderboard model (`MODEL_NAMES`).
+- `src/server/live-router.ts`, `src/server/providers.ts`: picking, calling and failing over between models. A user's own key and prompt are never stored or logged.
+
+**Before going public:** the execute route has no sign-in or rate limit, so anyone can spend the server key's credit. Set a credit limit on the key at OpenRouter.
 
 ## Layout
 

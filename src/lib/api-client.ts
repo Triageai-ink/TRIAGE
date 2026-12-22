@@ -9,6 +9,8 @@ import type {
   ClaimSubmissionResponse,
   ListSubmissionsResponse,
   RouteDecision,
+  RouterExecuteRequest,
+  RouterExecuteResponse,
   RouterSimulateRequest,
   ScamTestSubmission,
   X402TestQuoteResponse,
@@ -62,6 +64,11 @@ const json = (method: string, body: unknown): RequestInit => ({ method, body: JS
 
 export function simulateRouteApi(req: RouterSimulateRequest, signal?: AbortSignal): Promise<RouteDecision> {
   return request("/router/simulate", { ...json("POST", req), signal });
+}
+
+/** Runs the prompt on a real model. A byokKey is sent for this one request and never saved. */
+export function executeRouteApi(req: RouterExecuteRequest, signal?: AbortSignal): Promise<RouterExecuteResponse> {
+  return request("/router/execute", { ...json("POST", req), signal });
 }
 
 /** The test quote answers HTTP 402 on purpose: that's the x402 handshake's first step. */

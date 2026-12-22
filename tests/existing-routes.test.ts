@@ -1,0 +1,88 @@
+/** Regression checks for the routes that shipped before live execution. */
+import { describe, expect, it } from "vitest";
+import { GET as leaderboard } from "@/app/api/v1/leaderboard/route";
+import { POST as simulate } from "@/app/api/v1/router/simulate/route";
+import { GET as testQuote } from "@/app/api/v1/x402/test-quote/route";
+import { GET as tokenTier } from "@/app/api/v1/token/tier/route";
+import { GET as listKeys, POST as createKey } from "@/app/api/v1/keys/route";
+import { DELETE as revokeKey, GET as getKey } from "@/app/api/v1/keys/[id]/route";
+import { GET as listSubmissions, POST as submit } from "@/app/api/v1/bounties/submissions/route";
+import { POST as claim } from "@/app/api/v1/bounties/submissions/[id]/claim/route";
+import { get, post } from "./helpers";
+
+const ADDRESS = "0x1111111111111111111111111111111111111111";
+const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
+
+describe("existing routes", () => {
+  it("GET /leaderboard", async () => {
+    const body = await (await leaderboard()).json();
+    expect(body.models).toHaveLength(8);
+    expect(body.dataset.isSample).toBe(true);
+  });
+
+  it("POST /router/simulate", async () => {
+    const ok = await simulate(post({ prompt: "Audit this contract", policyId: "max-security", simulateFailover: true }));
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ tier: "critical", fallbackUsed: true, failedModelId: "claude-opus-5-6" });
+    expect((await simulate(post({ prompt: "", policyId: "balanced-default" }))).status).toBe(400);
+    expect((await simulate(post({ prompt: "hi", policyId: "nope" }))).status).toBe(400);
+  });
+
+  it("GET /x402/test-quote", async () => {
+    const res = testQuote(get("?asset=triage"));
+    expect(res.status).toBe(402);
+    expect(res.headers.get("PAYMENT-REQUIRED")).toBeTruthy();
+    expect((await res.json()).sandbox).toBe(true);
+    expect(testQuote(get("?asset=doge")).status).toBe(400);
+  });
+
+  it("/keys: create, list, isolate, limit and revoke", async () => {
+    const mine = { "X-Triage-Owner": "owner_test_1" };
+    const other = { "X-Triage-Owner": "owner_test_2" };
+    expect((await listKeys(get())).status).toBe(401);
+    const { activeCount } = await (await listKeys(get("", mine))).json();
+    const made = [];
+    for (let i = activeCount; i < 5; i++) {
+      const res = await createKey(post({ label: `Key ${i}`, monthlySpendCapUsd: 50 }, mine));
+      expect(res.status).toBe(201);
+      made.push(await res.json());
+    }
+    expect((await createKey(post({ label: "One more", monthlySpendCapUsd: 50 }, mine))).status).toBe(409);
+    const after = await (await listKeys(get("", mine))).json();
+    expect(after.activeCount).toBe(5);
+    expect(JSON.stringify(after)).not.toContain("secret");
+    const id = after.keys[0].id;
+    expect((await getKey(get("", other), ctx(id))).status).toBe(404);
+    expect((await revokeKey(get("", other), ctx(id))).status).toBe(404);
+    expect((await (await revokeKey(get("", mine), ctx(id))).json()).revokedAt).toBeTruthy();
+  });
+
+  it("/bounties and /token/tier: submit, claim once, credit the balance", async () => {
+    const before = await (await tokenTier(get(`?address=${ADDRESS}`))).json();
+    expect((await tokenTier(get("?address=nope"))).status).toBe(400);
+
+    const { submissions } = await (await listSubmissions(get("?status=verified"))).json();
+    expect(submissions.length).toBeGreaterThan(0);
+    const claimIt = () => claim(post({ address: ADDRESS }), ctx(submissions[0].id));
+    const claimed = await (await claimIt()).json();
+    expect(claimed.submission.status).toBe("claimed");
+    expect((await claimIt()).status).toBe(409);
+    const after = await (await tokenTier(get(`?address=${ADDRESS}`))).json();
+    expect(after.balance - before.balance).toBe(claimed.creditedTriage);
+
+    const res = await submit(
+      post({
+        category: "honeypot",
+        title: "Token that blocks sells after launch",
+        payload: "function _transfer(...) { require(whitelist[from]); }",
+        expectedVerdict: "trap",
+        expectedBehaviour: "Warns that holders can buy but never sell.",
+        submittedBy: ADDRESS,
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ id: "ST-0157", status: "pending" });
+    expect((await submit(post({ category: "honeypot" }))).status).toBe(400);
+    expect((await claim(post({ address: ADDRESS }), ctx("ST-0157"))).status).toBe(409);
+  });
+});

@@ -1,0 +1,134 @@
+/**
+ * Sends one prompt to one model at an AI provider.
+ *
+ * Zero-log rule: never log or return the key, the prompt or the provider's
+ * raw error text (some providers repeat part of the key in it). Failures come
+ * back as a ProviderError that only says what kind of problem it was.
+ */
+import { z } from "zod";
+import type { ByokProvider } from "@/types/triage";
+
+export type FailureKind = "bad_key" | "no_credit" | "rate_limited" | "timeout" | "unavailable" | "no_answer";
+
+export class ProviderError extends Error {
+  constructor(
+    readonly kind: FailureKind,
+    /** The provider's HTTP status, if it answered. */
+    readonly status?: number,
+  ) {
+    super(kind);
+    this.name = "ProviderError";
+  }
+}
+
+export const PROVIDER_LABELS: Record<ByokProvider, string> = {
+  openrouter: "OpenRouter",
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  google: "Google",
+  xai: "xAI",
+};
+
+/** These share OpenAI's request and response format. */
+const CHAT_URLS: Record<Exclude<ByokProvider, "anthropic">, string> = {
+  openrouter: "https://openrouter.ai/api/v1/chat/completions",
+  openai: "https://api.openai.com/v1/chat/completions",
+  google: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+  xai: "https://api.x.ai/v1/chat/completions",
+};
+const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
+
+/** Caps the cost of one answer. Includes a reasoning model's hidden thinking. */
+export const MAX_OUTPUT_TOKENS = 4096;
+
+const chatAnswer = z.object({
+  model: z.string().optional(),
+  choices: z.array(z.object({ message: z.object({ content: z.string() }) })).min(1),
+});
+const anthropicAnswer = z.object({
+  model: z.string().optional(),
+  content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
+});
+
+function buildRequest(provider: ByokProvider, key: string, model: string, prompt: string): { url: string; headers: Record<string, string>; body: object } {
+  const messages = [{ role: "user", content: prompt }];
+  if (provider === "anthropic") {
+    return {
+      url: ANTHROPIC_URL,
+      headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
+      body: { model, max_tokens: MAX_OUTPUT_TOKENS, messages },
+    };
+  }
+  // OpenAI's newer models only accept max_completion_tokens.
+  const cap = provider === "openai" || provider === "xai" ? "max_completion_tokens" : "max_tokens";
+  return {
+    url: CHAT_URLS[provider],
+    headers: { Authorization: `Bearer ${key}` },
+    body: { model, [cap]: MAX_OUTPUT_TOKENS, messages },
+  };
+}
+
+function kindForStatus(status: number): FailureKind {
+  if (status === 401) return "bad_key";
+  if (status === 402) return "no_credit";
+  if (status === 429) return "rate_limited";
+  if (status === 408 || status === 504) return "timeout";
+  return "unavailable";
+}
+
+export interface ProviderCall {
+  provider: ByokProvider;
+  key: string;
+  /** The model's name as this provider writes it. */
+  model: string;
+  prompt: string;
+  /** Aborts when the user goes away. */
+  signal: AbortSignal;
+  timeoutMs: number;
+}
+
+export async function callProvider(call: ProviderCall): Promise<{ reply: string; model: string }> {
+  const { url, headers, body } = buildRequest(call.provider, call.key, call.model, call.prompt);
+  const timeout = AbortSignal.timeout(call.timeoutMs);
+
+  let res: Response;
+  let data: unknown;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      // A redirect could carry the key and prompt to another host.
+      redirect: "error",
+      signal: AbortSignal.any([call.signal, timeout]),
+    });
+    data = await res.json().catch((err) => {
+      if (timeout.aborted || call.signal.aborted) throw err;
+      return null;
+    });
+  } catch {
+    // The original error is dropped on purpose: it could quote the key.
+    throw new ProviderError(timeout.aborted ? "timeout" : "unavailable");
+  }
+  if (!res.ok) {
+    // Google reports a bad key as a 400.
+    const badKey = res.status === 400 && /api[ _]key (not valid|invalid)|API_KEY_INVALID|incorrect api key/i.test(JSON.stringify(data));
+    throw new ProviderError(badKey ? "bad_key" : kindForStatus(res.status), res.status);
+  }
+
+  let reply: string | undefined;
+  let model: string | undefined;
+  if (call.provider === "anthropic") {
+    const a = anthropicAnswer.safeParse(data).data;
+    reply = a?.content.map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
+    model = a?.model;
+  } else {
+    // OpenRouter can answer 200 with an error inside; that has no choices.
+    const a = chatAnswer.safeParse(data).data;
+    reply = a?.choices[0].message.content;
+    model = a?.model;
+  }
+  if (!reply?.trim()) throw new ProviderError("no_answer", res.status);
+  return { reply: reply.trim(), model: model || call.model };
+}

@@ -149,6 +149,74 @@ export interface RouterSimulateRequest {
 }
 
 /* ------------------------------------------------------------------ */
+/* Live models                                                         */
+/* ------------------------------------------------------------------ */
+
+/** "reasoning" models think step by step; "fast" models answer straight away. */
+export type ModelSpeedTier = "fast" | "reasoning";
+
+/** One model in GET /api/v1/models. */
+export interface CatalogueModel {
+  /** OpenRouter's id, e.g. "openai/gpt-5". */
+  id: string;
+  name: string;
+  provider: string;
+  /** The provider part of the id, e.g. "x-ai". */
+  providerId: string;
+  /** USD per 1M tokens; null when unknown or variable. Blended = mean of input and output. */
+  pricing: { inputPer1M: number | null; outputPer1M: number | null; blendedPer1M: number | null };
+  /** In tokens; null when unknown. */
+  contextLength: number | null;
+  tier: ModelSpeedTier;
+}
+
+/** Body of GET /api/v1/models. */
+export interface ListModelsResponse {
+  source: "openrouter" | "built-in";
+  /** When the list was read from OpenRouter; null for built-in models. */
+  fetchedAt: string | null;
+  /** True when OpenRouter couldn't be reached and this is an older copy. */
+  stale: boolean;
+  /** Models in the whole catalogue, before filters. */
+  total: number;
+  /** Models that match the filters. */
+  count: number;
+  models: CatalogueModel[];
+}
+
+/** Whose key a "bring your own key" request uses. */
+export type ByokProvider = "openrouter" | "openai" | "anthropic" | "google" | "xai";
+
+/** Body of POST /api/v1/router/execute. */
+export interface RouterExecuteRequest {
+  prompt: string;
+  /** auto: the router picks the model. manual: `model` is used. */
+  mode: "auto" | "manual";
+  /** An id from GET /api/v1/models or the leaderboard. Needed for manual mode. */
+  model?: string;
+  /** Used for this one request only; never stored or logged. */
+  byokKey?: string;
+  byokProvider?: ByokProvider;
+  /** Routing policy; "balanced-default" if left out. */
+  policyId?: string;
+}
+
+/** Response of POST /api/v1/router/execute. */
+export interface RouterExecuteResponse {
+  /** The model's answer, or a sandbox notice when `live` is false. */
+  reply: string;
+  /** The model that answered; null when `live` is false because none ran. */
+  modelUsed: string | null;
+  /**
+   * The routing decision. Costs and latency are estimates, not billed amounts.
+   * In manual mode the model ids can be catalogue ids instead of leaderboard
+   * ids, and a cost of 0 with an unknown price is explained in `reason`.
+   */
+  routeDecision: RouteDecision;
+  live: boolean;
+}
+
+/* ------------------------------------------------------------------ */
 /* Payments (x402)                                                     */
 /* ------------------------------------------------------------------ */
 

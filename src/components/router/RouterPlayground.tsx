@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useCallback, useMemo, useRef, useState } from "react";
+import type { ByokProvider } from "@/types/triage";
 import { defaultRoutingPolicy } from "@/lib/mock-data";
 import type { StarterPrompt } from "@/lib/router-mock";
 import PlaygroundHeader from "./PlaygroundHeader";
@@ -25,28 +26,35 @@ export default function RouterPlayground() {
   const [payWithTriage, setPayWithTriage] = useState(false);
   const [simulateFailover, setSimulateFailover] = useState(false);
 
+  const [liveMode, setLiveMode] = useState(false);
+  // Kept in memory only, so the key is gone when the page closes.
+  const [byokKey, setByokKey] = useState("");
+  const [byokProvider, setByokProvider] = useState<ByokProvider>("openrouter");
+
   const settings: RunSettings = useMemo(
     () => ({ policyId, payWithTriage, simulateFailover }),
     [policyId, payWithTriage, simulateFailover],
   );
-  const { phase, decision, output, start, stop, busy } = useRouterRun(settings);
+  const { phase, decision, output, live, error, start, stop, busy } = useRouterRun(settings);
   const quota = useSandboxQuota();
   const inspectorRef = useRef<HTMLElement>(null);
 
-  const limitReached = quota.remaining <= 0;
+  // A run on the user's own key doesn't use up the sandbox's runs.
+  const ownKey = liveMode && byokKey.trim().length > 0;
+  const limitReached = !ownKey && quota.remaining <= 0;
   const canRun = prompt.trim().length > 0 && !busy && !limitReached;
 
   const run = useCallback(
     (text: string) => {
-      if (!text.trim() || busy || !quota.consume()) return;
-      start(text);
+      if (!text.trim() || busy || (!ownKey && !quota.consume())) return;
+      start(text, liveMode ? { byokKey: byokKey.trim(), byokProvider } : null);
       if (window.innerWidth <= STACKED_MAX) {
         requestAnimationFrame(() =>
           inspectorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
         );
       }
     },
-    [busy, quota, start],
+    [busy, quota, start, ownKey, liveMode, byokKey, byokProvider],
   );
 
   const runStarter = (s: StarterPrompt) => {
@@ -58,7 +66,7 @@ export default function RouterPlayground() {
 
   return (
     <div className="rt">
-      <PlaygroundHeader remaining={quota.remaining} total={quota.total} />
+      <PlaygroundHeader remaining={quota.remaining} total={quota.total} live={liveMode} />
 
       {compareId && bannerOpen && (
         <ModelCompareBanner modelId={compareId} decision={decided} onDismiss={() => setBannerOpen(false)} />
@@ -74,13 +82,21 @@ export default function RouterPlayground() {
             canRun={canRun}
             busy={busy}
             limitReached={limitReached}
+            live={liveMode}
+            onLive={setLiveMode}
+            byokKey={byokKey}
+            onByokKey={setByokKey}
+            byokProvider={byokProvider}
+            onByokProvider={setByokProvider}
           />
           <StreamingOutput
             phase={phase}
             output={output}
             decision={decision}
-            remaining={quota.remaining}
+            limitReached={limitReached}
             total={quota.total}
+            live={live}
+            error={error}
             onStop={stop}
           />
         </div>
@@ -94,14 +110,23 @@ export default function RouterPlayground() {
             onSimulateFailover={setSimulateFailover}
             decision={decided}
           />
-          <DecisionInspector ref={inspectorRef} phase={phase} decision={decision} />
+          <DecisionInspector ref={inspectorRef} phase={phase} decision={decision} live={!!live} />
         </div>
       </div>
 
       <p className="rt-footnote">
-        Everything on this page is simulated from sample data: classifications, prices, latencies and
-        responses. Routing decisions come from <code>POST /api/v1/router/simulate</code>; the streamed
-        responses are sandbox text.
+        {liveMode ? (
+          <>
+            Live prompts run through <code>POST /api/v1/router/execute</code>, and the answer comes from a real
+            model. Trap scores, prices and latencies are still estimates from sample data.
+          </>
+        ) : (
+          <>
+            Everything on this page is simulated from sample data: classifications, prices, latencies and
+            responses. Routing decisions come from <code>POST /api/v1/router/simulate</code>; the streamed
+            responses are sandbox text.
+          </>
+        )}
       </p>
     </div>
   );
