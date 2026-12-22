@@ -105,7 +105,7 @@ export default function Landing() {
           <h1 className="welcome__title">
             <img src="/assets/img/triage-wordmark.png" alt="TRIAGE" />
           </h1>
-          <p className="welcome__tagline">Next-Generation Systems</p>
+          <p className="welcome__tagline">Smart AI Routing for Crypto</p>
           <button className="btn-enter" type="button" onClick={() => show("main", true)}>
             ENTER
           </button>
