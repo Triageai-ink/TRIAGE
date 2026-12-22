@@ -5,6 +5,9 @@ import "@/styles/pages.css";
 import "@/styles/leaderboard.css";
 import "@/styles/router.css";
 import "@/styles/integrations.css";
+import "@/styles/wallet.css";
+import "@/styles/token.css";
+import WalletProvider from "@/components/wallet/WalletProvider";
 
 export const metadata: Metadata = {
   title: {
@@ -33,7 +36,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           rel="stylesheet"
         />
       </head>
-      <body>{children}</body>
+      <body>
+        <WalletProvider>{children}</WalletProvider>
+      </body>
     </html>
   );
 }

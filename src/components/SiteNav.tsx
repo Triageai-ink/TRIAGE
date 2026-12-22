@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { MouseEvent } from "react";
+import WalletButton from "./wallet/WalletButton";
 
 export const NAV_LINKS = [
   { href: "/", label: "Home" },
@@ -54,6 +55,9 @@ export default function SiteNav({ onHome, solid = false }: SiteNavProps) {
           );
         })}
       </nav>
+      <div className="nav__wallet">
+        <WalletButton />
+      </div>
     </header>
   );
 }

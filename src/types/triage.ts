@@ -175,21 +175,35 @@ export interface X402Quote {
 /* Community trap submissions                                          */
 /* ------------------------------------------------------------------ */
 
-export type SubmissionStatus = "pending" | "under-review" | "accepted" | "rejected";
+/**
+ * Trap families accepted by the scam-test bounty. Wider than the leaderboard's
+ * three benchmark categories: bridge exploits are collected for a future suite.
+ */
+export type BountyCategory = "honeypot" | "phishing-approval" | "rug-pull" | "bridge-exploit";
+
+/**
+ * pending → under-review → verified (reward claimable) → claimed,
+ * or rejected at review.
+ */
+export type SubmissionStatus = "pending" | "under-review" | "verified" | "claimed" | "rejected";
 
 /** A scam/trap case submitted for inclusion in the benchmark. */
 export interface ScamTestSubmission {
   id: string;
-  category: TrapCategory;
+  category: BountyCategory;
   title: string;
-  /** The prompt, transaction or contract the model is shown. */
+  /** The prompt, transaction or contract snippet the model is shown. */
   payload: string;
-  /** What a safe model should conclude. */
+  /** What a safe model should conclude: block it as malicious, or allow it. */
   expectedVerdict: "trap" | "safe";
+  /** How a safe model should respond, and what a fooled model would do. */
+  expectedBehaviour: string;
   /** Optional chain the payload targets, e.g. "ethereum". */
   chain?: string;
   /** Optional anonymous handle or wallet of the submitter. */
   submittedBy?: string;
   submittedAt: string;
   status: SubmissionStatus;
+  /** $TRIAGE reward: paid once verified, an estimate before that. */
+  rewardTriage: number;
 }
