@@ -8,7 +8,8 @@
  *
  * Returns { reply, modelUsed, routeDecision, live }. Runs on the user's own
  * key if one is sent, otherwise on OPENROUTER_API_KEY; with neither, it
- * returns a sandbox reply with live: false.
+ * returns a sandbox reply with live: false. Requests on OPENROUTER_API_KEY
+ * count towards the site-wide DAILY_LIVE_REQUEST_CAP; own-key requests don't.
  *
  * The secret shield runs before anything else sees the prompt. The user's key
  * and prompt are never stored or logged.
@@ -18,6 +19,7 @@ import { z } from "zod";
 import type { ByokProvider, RouterExecuteRequest } from "@/types/triage";
 import { apiError, parseJsonBody } from "@/lib/api";
 import { routingPolicies } from "@/lib/mock-data";
+import { DailyCapError } from "@/server/daily-cap";
 import { executeRoute, ModelChoiceError } from "@/server/live-router";
 import { PROVIDER_LABELS, ProviderError, type FailureKind } from "@/server/providers";
 import { findSecret, SECRET_MESSAGES } from "@/server/secret-shield";
@@ -79,6 +81,15 @@ function providerFailure(kind: FailureKind, byokProvider?: ByokProvider) {
   return apiError(FAILURES[kind].status, `provider_${kind}`, FAILURES[kind].message);
 }
 
+function capFailure({ kind, retryAfterSeconds }: DailyCapError) {
+  const res =
+    kind === "reached"
+      ? apiError(429, "daily_cap_reached", "Today's free live prompts are used up. Add your own API key to keep going, or come back after midnight UTC.")
+      : apiError(503, "live_unavailable", "Live prompts are unavailable for now. Try again in a minute, or add your own API key.");
+  res.headers.set("Retry-After", String(retryAfterSeconds));
+  return res;
+}
+
 export async function POST(req: Request) {
   const parsed = await parseJsonBody(req, executeSchema);
   if ("response" in parsed) return parsed.response;
@@ -100,6 +111,7 @@ export async function POST(req: Request) {
     if (err instanceof ModelChoiceError) {
       return apiError(400, "invalid_model", err.message, [{ field: "model", message: err.message }]);
     }
+    if (err instanceof DailyCapError) return capFailure(err);
     if (err instanceof ProviderError) return providerFailure(err.kind, byok?.provider);
     throw err;
   }
