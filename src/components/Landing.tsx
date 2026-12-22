@@ -3,6 +3,8 @@
 /* eslint-disable @next/next/no-img-element */
 import { useCallback, useEffect, useRef, useState } from "react";
 import SiteNav from "./SiteNav";
+import LaunchStatusStrip from "./home/LaunchStatusStrip";
+import IntegrationTrio from "./home/IntegrationTrio";
 
 type Screen = "intro" | "welcome" | "main";
 const SCREENS: Screen[] = ["intro", "welcome", "main"];
@@ -114,7 +116,10 @@ export default function Landing() {
       {/* 3. MAIN */}
       <section {...screenProps("main", "screen--main", "Main")}>
         <SiteNav onHome={() => show("welcome", true)} />
-        <main className="content">{/* Build the main page content here */}</main>
+        <main className="content hm">
+          <LaunchStatusStrip />
+          <IntegrationTrio />
+        </main>
       </section>
     </>
   );

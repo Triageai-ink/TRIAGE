@@ -14,6 +14,22 @@ export const TRIAGE_TOKEN = ASSETS.triage;
 export const TRIAGE_PRICE_USD = TRIAGE_REFERENCE_PRICE_USD;
 
 /* ------------------------------------------------------------------ */
+/* Launch status                                                       */
+/* ------------------------------------------------------------------ */
+
+export interface LaunchStatus {
+  /** Flip to true at launch: the home page switches to "Triage is Live". */
+  isLive: boolean;
+  /** The deployed $TRIAGE contract on Base, shown (and copyable) once live. */
+  contractAddress: `0x${string}` | null;
+}
+
+export const LAUNCH_STATUS: LaunchStatus = {
+  isLive: false,
+  contractAddress: null,
+};
+
+/* ------------------------------------------------------------------ */
 /* Discount tiers                                                      */
 /* ------------------------------------------------------------------ */
 

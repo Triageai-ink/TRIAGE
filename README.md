@@ -27,7 +27,7 @@ npm run dev
 ## Layout
 
 - `src/app/globals.css`: the original design system (colours, Inter, nav, screens, ENTER button). Leave it as the source of truth.
-- `src/styles/pages.css`, `src/styles/leaderboard.css`, `src/styles/router.css`, `src/styles/integrations.css`, `src/styles/wallet.css`, `src/styles/token.css`: additions for inner pages, built on the same tokens.
+- `src/styles/pages.css`, `src/styles/leaderboard.css`, `src/styles/router.css`, `src/styles/integrations.css`, `src/styles/wallet.css`, `src/styles/token.css`, `src/styles/home.css`: additions for inner pages, built on the same tokens.
 - `src/types/triage.ts`: shared types (`LeaderboardModel`, `ComplexityTier`, `RoutingPolicy`, `RouteDecision`, `X402Quote`, `ScamTestSubmission`, …).
 - `src/lib/mock-data.ts`: **sample data**. All scores, prices and latencies are placeholders; replace before launch.
 - `src/lib/leaderboard.ts`: ranking, sorting, URL params and formatting.
@@ -38,6 +38,7 @@ npm run dev
 - `src/lib/x402.ts`: **simulated** x402 flow on Base (`eip155:8453`): `X402Quote`, the base64 `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` payloads and the EIP-3009 typed data. The $TRIAGE token address and price are placeholders.
 - `src/lib/wallet.ts`: wagmi + viem config for Base (`eip155:8453`) and Ethereum. Browser wallets (MetaMask, Coinbase Wallet, Rabby…) are found via EIP-6963, with an injected fallback; no WalletConnect, so no projectId. Also wallet error messages for people.
 - `src/lib/demo-wallet.ts`: the **Demo Wallet** connector, a simulated public address for trying connected states without an extension. No keys, no signing.
+- `src/components/home/`: the home main screen's $TRIAGE launch strip and the three integration cards. Flip `LAUNCH_STATUS` in `src/lib/token.ts` to `isLive: true` with the `contractAddress` at launch, and the strip switches to "Triage is Live" with a copyable address.
 - `src/lib/token.ts`: **placeholder** $TRIAGE tiers, simulated balances, the savings calculator and the zod schema for scam-test submissions.
 - `src/components/wallet/`: app-wide wallet provider, the nav Connect Wallet button and the connect/account dialog (with Switch to Base).
 - `src/components/token/`: wallet status card, savings calculator, scam-test form and submissions table.
