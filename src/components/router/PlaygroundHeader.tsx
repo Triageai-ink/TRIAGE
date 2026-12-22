@@ -2,9 +2,11 @@ interface PlaygroundHeaderProps {
   /** Runs left this session; undefined while loading. */
   remaining?: number;
   total?: number;
+  /** True while "Run Live Prompt" is selected. */
+  live?: boolean;
 }
 
-export default function PlaygroundHeader({ remaining, total }: PlaygroundHeaderProps) {
+export default function PlaygroundHeader({ remaining, total, live = false }: PlaygroundHeaderProps) {
   return (
     <header className="rt-header">
       <p className="page__eyebrow">Playground</p>
@@ -16,10 +18,10 @@ export default function PlaygroundHeader({ remaining, total }: PlaygroundHeaderP
       <div className="lb-fresh" role="status">
         <span className="lb-fresh__item">
           <span className="status-dot" aria-hidden="true" />
-          Sandbox mode
+          {live ? "Live prompt mode" : "Sandbox mode"}
         </span>
         <span className="lb-fresh__sep" aria-hidden="true" />
-        <span className="lb-fresh__item lb-fresh__sample">Simulated output</span>
+        <span className="lb-fresh__item lb-fresh__sample">{live ? "Estimated costs" : "Simulated output"}</span>
         {remaining !== undefined && total !== undefined && (
           <>
             <span className="lb-fresh__sep" aria-hidden="true" />

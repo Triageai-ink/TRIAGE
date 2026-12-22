@@ -1,5 +1,5 @@
 /**
- * /api/v1/keys: your developer API keys.
+ * /api/v1/keys: your API keys.
  *
  *   GET  → { keys, activeCount, maxActiveKeys }       list your keys
  *   POST { label, monthlySpendCapUsd } → 201 { key, secret }   create one

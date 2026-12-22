@@ -1,0 +1,52 @@
+import { vi } from "vitest";
+
+export const post = (body: unknown, headers: Record<string, string> = {}) =>
+  new Request("http://localhost/api", { method: "POST", body: JSON.stringify(body), headers });
+export const get = (query = "", headers: Record<string, string> = {}) =>
+  new Request(`http://localhost/api${query}`, { headers });
+
+export interface SentRequest {
+  url: string;
+  headers: Record<string, string>;
+  body: { model: string; messages: { content: string }[] } & Record<string, unknown>;
+}
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+export const chat = (content: string, model = "served/model") => json({ model, choices: [{ message: { content } }] });
+export { json };
+
+/** OpenRouter's list format: 8 known providers x 30 models = 240, plus special cases. */
+export const openRouterList = {
+  data: [
+    ...["openai", "anthropic", "google", "x-ai", "deepseek", "meta-llama", "mistralai", "qwen"].flatMap((p) =>
+      Array.from({ length: 30 }, (_, i) => ({
+        id: `${p}/model-${i}${i % 2 ? "-mini" : ""}`,
+        name: `${p}: Model ${i}`,
+        context_length: 128000,
+        pricing: { prompt: "0.000001", completion: "0.000003" },
+        supported_parameters: ["reasoning"],
+      })),
+    ),
+    { id: "cohere/command-r", name: "Cohere: Command R", context_length: 4096, pricing: { prompt: "0", completion: "0" } },
+    { id: "openrouter/auto", name: "Auto Router", pricing: { prompt: "-1", completion: "-1" } },
+    { broken: true },
+  ],
+};
+
+/**
+ * Replaces fetch. The model list always loads; `answer` handles every model
+ * call. Any other host fails the test, so nothing real is ever contacted.
+ */
+export function mockProviders(answer: (sent: SentRequest) => Response | Promise<Response>) {
+  const sent: SentRequest[] = [];
+  const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    if (url === "https://openrouter.ai/api/v1/models") return json(openRouterList);
+    if (init?.method !== "POST") throw new Error(`Unexpected request: ${url}`);
+    const req = { url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) };
+    sent.push(req);
+    return answer(req);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return { sent, fetchMock };
+}

@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { RouteDecision, RouterSimulateRequest } from "@/types/triage";
+import type { ByokProvider, RouteDecision, RouterSimulateRequest } from "@/types/triage";
 import { newRequestId, simulateRoute } from "@/lib/router-sim";
 import { mockResponse } from "@/lib/router-mock";
-import { simulateRouteApi } from "@/lib/api-client";
+import { ApiClientError, executeRouteApi, simulateRouteApi } from "@/lib/api-client";
 
-export type RunPhase = "idle" | "classifying" | "failover" | "streaming" | "done" | "stopped";
+export type RunPhase = "idle" | "classifying" | "failover" | "streaming" | "done" | "stopped" | "error";
 export type RunSettings = Omit<RouterSimulateRequest, "prompt">;
 
 export interface RunOutput {
@@ -17,6 +17,16 @@ export interface RunOutput {
   /** The model that produced this output. */
   modelId: string;
   truncated: boolean;
+}
+
+/** How a run is carried out: null simulates it, otherwise it runs live. */
+export type LiveOptions = { byokKey: string; byokProvider: ByokProvider } | null;
+
+/** What the panels need to know about a live run; null for a simulated one. */
+export interface LiveResult {
+  /** False when no key was available and the reply is a sandbox notice. */
+  answered: boolean;
+  modelUsed: string | null;
 }
 
 /** Simulated classification time before the decision appears. */
@@ -66,6 +76,10 @@ export function useRouterRun(settings: RunSettings) {
   const [run, setRun] = useState<({ prompt: string } & RunMeta) | null>(null);
   const [decision, setDecision] = useState<RouteDecision | null>(null);
   const [output, setOutput] = useState<RunOutput | null>(null);
+  /** Set as soon as a live run starts; null for simulated runs. */
+  const [live, setLive] = useState<LiveResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const liveRequest = useRef<AbortController | null>(null);
   /** Bumped by every start(), so a slow answer from an earlier run is ignored. */
   const runSeq = useRef(0);
   /** Request id + settings the current decision was made for. */
@@ -84,7 +98,13 @@ export function useRouterRun(settings: RunSettings) {
   const later = (fn: () => void, ms: number) => {
     timers.current.push(window.setTimeout(fn, ms));
   };
-  useEffect(() => clearTimers, []);
+  useEffect(
+    () => () => {
+      clearTimers();
+      liveRequest.current?.abort();
+    },
+    [],
+  );
 
   const { policyId, payWithTriage, simulateFailover } = settings;
   // Settings changed after a run was decided: re-price the same request.
@@ -120,13 +140,53 @@ export function useRouterRun(settings: RunSettings) {
     later(tick, 120);
   };
 
-  const start = useCallback((prompt: string) => {
+  /** One request that returns the decision and the whole answer together. */
+  const runLive = async (prompt: string, options: NonNullable<LiveOptions>, seq: number) => {
+    const ctrl = new AbortController();
+    liveRequest.current = ctrl;
+    const { byokKey, byokProvider } = options;
+    try {
+      const r = await executeRouteApi(
+        {
+          prompt,
+          mode: "auto",
+          policyId: settingsRef.current.policyId,
+          ...(byokKey ? { byokKey, byokProvider } : {}),
+        },
+        ctrl.signal,
+      );
+      if (seq !== runSeq.current) return;
+      const words = r.reply.match(/\S+/g)?.length ?? 0;
+      setLive({ answered: r.live, modelUsed: r.modelUsed });
+      setDecision(r.routeDecision);
+      setOutput({
+        text: r.reply,
+        tokens: words,
+        total: words,
+        modelId: r.routeDecision.selectedModelId,
+        truncated: false,
+      });
+      setPhase("done");
+    } catch (err) {
+      if (ctrl.signal.aborted || seq !== runSeq.current) return;
+      setError(err instanceof ApiClientError ? err.message : "Something went wrong. Try again.");
+      setPhase("error");
+    }
+  };
+
+  const start = useCallback((prompt: string, options: LiveOptions = null) => {
     clearTimers();
     const seq = ++runSeq.current;
     setRun(null);
     setDecision(null);
     setOutput(null);
+    setError(null);
+    setLive(options ? { answered: false, modelUsed: null } : null);
     setPhase("classifying");
+    if (options) {
+      void runLive(prompt, options, seq);
+      return;
+    }
 
     const s = settingsRef.current;
     const minWait = new Promise((r) => window.setTimeout(r, CLASSIFY_MS));
@@ -155,6 +215,8 @@ export function useRouterRun(settings: RunSettings) {
     prompt: run?.prompt ?? null,
     decision,
     output,
+    live,
+    error,
     start,
     stop,
     busy: phase === "classifying" || phase === "failover",

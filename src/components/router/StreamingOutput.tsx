@@ -4,28 +4,43 @@ import Link from "next/link";
 import { useId } from "react";
 import type { RouteDecision } from "@/types/triage";
 import { getModelById } from "@/lib/mock-data";
-import { SANDBOX_TOKEN_CAP, type RunOutput, type RunPhase } from "./useRouterRun";
+import { SANDBOX_TOKEN_CAP, type LiveResult, type RunOutput, type RunPhase } from "./useRouterRun";
 
 interface StreamingOutputProps {
   phase: RunPhase;
   output: RunOutput | null;
   decision: RouteDecision | null;
-  remaining: number;
+  limitReached: boolean;
   total: number;
+  /** Set for live runs; null for simulated ones. */
+  live: LiveResult | null;
+  error: string | null;
   onStop: () => void;
 }
 
-export default function StreamingOutput({ phase, output, decision, remaining, total, onStop }: StreamingOutputProps) {
+export default function StreamingOutput({
+  phase,
+  output,
+  decision,
+  limitReached,
+  total,
+  live,
+  error,
+  onStop,
+}: StreamingOutputProps) {
   const id = useId();
-  const outModel = output ? getModelById(output.modelId) : undefined;
+  // A live run names the model that really answered, or none in the sandbox.
+  const via = live ? live.modelUsed : output ? getModelById(output.modelId)?.name : undefined;
   const failed = decision?.failedModelId ? getModelById(decision.failedModelId) : undefined;
   const backup = decision ? getModelById(decision.selectedModelId) : undefined;
   const settingsChanged =
-    !!output && !!decision && (phase === "done" || phase === "stopped") && decision.selectedModelId !== output.modelId;
+    !live && !!output && !!decision && (phase === "done" || phase === "stopped") && decision.selectedModelId !== output.modelId;
 
   const status =
     phase === "classifying"
-      ? "Routing your prompt…"
+      ? live
+        ? "Waiting for the model…"
+        : "Routing your prompt…"
       : phase === "failover"
         ? "First-choice model timed out. Retrying on the backup…"
         : phase === "streaming"
@@ -41,9 +56,11 @@ export default function StreamingOutput({ phase, output, decision, remaining, to
       <div className="rt-panel__head">
         <h2 id={`${id}-h`} className="rt-panel__title">
           Response
-          {outModel && <span className="rt-panel__via"> via {outModel.name}</span>}
+          {via && <span className="rt-panel__via"> via {via}</span>}
         </h2>
-        <span className="rt-tag rt-tag--sim">Simulated sandbox output</span>
+        <span className="rt-tag rt-tag--sim">
+          {!live ? "Simulated sandbox output" : live.answered ? "Live answer" : output ? "Sandbox: no model called" : "Live prompt"}
+        </span>
       </div>
 
       <p className="sr-only" aria-live="polite">
@@ -56,13 +73,19 @@ export default function StreamingOutput({ phase, output, decision, remaining, to
         )}
         {phase === "classifying" && (
           <p className="rt-waiting">
-            <span className="rt-spinner" aria-hidden="true" /> Waiting for the router…
+            <span className="rt-spinner" aria-hidden="true" />{" "}
+            {live ? "Waiting for the model’s answer. This can take a minute…" : "Waiting for the router…"}
           </p>
         )}
         {phase === "failover" && (
           <p className="rt-waiting rt-waiting--warn">
             <span className="rt-spinner" aria-hidden="true" />
             {failed?.name ?? "The first-choice model"} didn’t respond. Retrying on {backup?.name ?? "the backup"}…
+          </p>
+        )}
+        {phase === "error" && (
+          <p className="rt-waiting rt-waiting--warn" role="alert">
+            {error}
           </p>
         )}
         {output && (phase === "streaming" || phase === "done" || phase === "stopped") && (
@@ -73,7 +96,7 @@ export default function StreamingOutput({ phase, output, decision, remaining, to
         )}
       </div>
 
-      {output && (phase === "streaming" || phase === "done" || phase === "stopped") && (
+      {output && !live && (phase === "streaming" || phase === "done" || phase === "stopped") && (
         <div className="rt-output__foot">
           <span className="rt-output__meta">
             {output.tokens} / {output.total} tokens
@@ -95,11 +118,11 @@ export default function StreamingOutput({ phase, output, decision, remaining, to
         </p>
       )}
 
-      {remaining === 0 && (
+      {limitReached && (
         <div className="rt-limit" role="status">
           <p className="rt-limit__title">Sandbox limit reached</p>
           <p className="rt-limit__text">
-            You’ve used all {total} simulated runs for this session. A new browser session starts the
+            You’ve used all {total} sandbox runs for this session. A new browser session starts the
             count again. Paid routing with x402 and $TRIAGE is coming soon.
           </p>
           <Link className="lb-btn-ghost rt-limit__cta" href="/token">

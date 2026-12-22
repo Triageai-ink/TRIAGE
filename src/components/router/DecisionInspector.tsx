@@ -10,12 +10,14 @@ import type { RunPhase } from "./useRouterRun";
 interface DecisionInspectorProps {
   phase: RunPhase;
   decision: RouteDecision | null;
+  /** True when the decision comes from a live run. */
+  live: boolean;
 }
 
 const STEPS = ["Scoring complexity", "Applying policy", "Selecting model"];
 
 const DecisionInspector = forwardRef<HTMLElement, DecisionInspectorProps>(function DecisionInspector(
-  { phase, decision },
+  { phase, decision, live },
   ref,
 ) {
   const id = useId();
@@ -26,10 +28,10 @@ const DecisionInspector = forwardRef<HTMLElement, DecisionInspectorProps>(functi
         <h2 id={`${id}-h`} className="rt-panel__title">
           Routing decision
         </h2>
-        <span className="rt-tag rt-tag--sim">Simulated</span>
+        <span className="rt-tag rt-tag--sim">{live ? "Estimates" : "Simulated"}</span>
       </div>
 
-      {phase === "idle" && !decision && (
+      {(phase === "idle" || phase === "error") && !decision && (
         <p className="rt-empty">Run a prompt to see which model it’s routed to, and why.</p>
       )}
 
@@ -44,14 +46,14 @@ const DecisionInspector = forwardRef<HTMLElement, DecisionInspectorProps>(functi
         </ol>
       )}
 
-      {decision && phase !== "classifying" && <DecisionBody d={decision} />}
+      {decision && phase !== "classifying" && <DecisionBody d={decision} live={live} />}
     </section>
   );
 });
 
 export default DecisionInspector;
 
-function DecisionBody({ d }: { d: RouteDecision }) {
+function DecisionBody({ d, live }: { d: RouteDecision; live: boolean }) {
   const model = getModelById(d.selectedModelId)!;
   const failed = d.failedModelId ? getModelById(d.failedModelId) : undefined;
   const baseline = getModelById(d.baselineModelId)!;
@@ -64,9 +66,9 @@ function DecisionBody({ d }: { d: RouteDecision }) {
     <div className="rt-decision" key={`${d.requestId}-${d.policyId}-${d.selectedModelId}-${d.paymentDiscountPct}`}>
       {d.fallbackUsed && failed && (
         <div className="rt-failover" role="alert">
-          <strong>Failover:</strong> {failed.name} didn’t respond (simulated timeout), so{" "}
-          <strong>{model.name}</strong> served this request as the backup. Adds about{" "}
-          {formatLatency(FAILOVER_PENALTY_MS)}.
+          <strong>Failover:</strong> {failed.name} didn’t respond{live ? "" : " (simulated timeout)"}, so{" "}
+          <strong>{model.name}</strong> served this request as the backup.
+          {!live && <> Adds about {formatLatency(FAILOVER_PENALTY_MS)}.</>}
         </div>
       )}
 

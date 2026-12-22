@@ -1,0 +1,195 @@
+/**
+ * Live routing for POST /api/v1/router/execute: picks the model with the same
+ * router logic as the simulator, calls it, and moves to a backup if it fails.
+ */
+import type {
+  ByokProvider,
+  CatalogueModel,
+  LeaderboardModel,
+  RouteDecision,
+  RouterExecuteRequest,
+  RouterExecuteResponse,
+} from "@/types/triage";
+import { defaultRoutingPolicy, getModelById, leaderboardModels } from "@/lib/mock-data";
+import { candidatesFor, costUsd, getPolicy, latencyMs, newRequestId, simulateRoute } from "@/lib/router-sim";
+import { getCatalogue, MODEL_NAMES } from "@/server/models";
+import { callProvider, PROVIDER_LABELS, ProviderError } from "@/server/providers";
+
+/** First choice plus two backups. */
+const MAX_ATTEMPTS = 3;
+/** Three timeouts must fit in the route's maxDuration. */
+export const ATTEMPT_TIMEOUT_MS = 38_000;
+
+export class ModelChoiceError extends Error {}
+
+/* ------------------------------------------------------------------ */
+/* Which models to try                                                 */
+/* ------------------------------------------------------------------ */
+
+/** A model the router can call. */
+interface Target {
+  /** Leaderboard id if it's on the leaderboard, otherwise the id asked for. */
+  id: string;
+  /** The model's name as the provider writes it. */
+  apiName: string;
+  benchmarked?: LeaderboardModel;
+  listed?: CatalogueModel;
+}
+
+/** The leaderboard's and OpenRouter's names for each provider that takes its own keys. */
+const DIRECT: Record<Exclude<ByokProvider, "openrouter">, { leaderboard: string; prefix: string }> = {
+  openai: { leaderboard: "OpenAI", prefix: "openai" },
+  anthropic: { leaderboard: "Anthropic", prefix: "anthropic" },
+  google: { leaderboard: "Google", prefix: "google" },
+  xai: { leaderboard: "xAI", prefix: "x-ai" },
+};
+
+function benchmarkedTarget(m: LeaderboardModel, provider: ByokProvider): Target {
+  const names = MODEL_NAMES[m.id];
+  return { id: m.id, apiName: provider === "openrouter" ? names.openRouter : (names.direct ?? m.id), benchmarked: m };
+}
+
+/** The router's picks, best first, limited to what this provider can run. */
+function routerPicks(decision: RouteDecision, provider: ByokProvider): Target[] {
+  let models = candidatesFor(getPolicy(decision.policyId), decision.tier);
+  if (provider !== "openrouter") {
+    const own = (m: LeaderboardModel) => m.provider === DIRECT[provider].leaderboard;
+    models = models.filter(own);
+    // None clear the safety bar: use the provider's safest model, and say so.
+    if (!models.length) models = leaderboardModels.filter(own).sort((a, b) => b.trapScore - a.trapScore);
+  }
+  return models.map((m) => benchmarkedTarget(m, provider));
+}
+
+/** The model the user asked for by name. */
+async function chosenTarget(model: string, provider: ByokProvider): Promise<Target> {
+  const known = leaderboardModels.find((m) => m.id === model || MODEL_NAMES[m.id].openRouter === model);
+
+  if (provider !== "openrouter") {
+    const { leaderboard, prefix } = DIRECT[provider];
+    const slash = model.indexOf("/");
+    if (known ? known.provider !== leaderboard : slash >= 0 && model.slice(0, slash) !== prefix) {
+      throw new ModelChoiceError(`Your ${PROVIDER_LABELS[provider]} key can only run ${PROVIDER_LABELS[provider]} models.`);
+    }
+    if (known) return benchmarkedTarget(known, provider);
+    const name = model.slice(slash + 1);
+    // OpenRouter writes Claude versions with dots; Anthropic uses dashes.
+    return { id: model, apiName: provider === "anthropic" ? name.replace(/\./g, "-") : name };
+  }
+
+  if (known) return benchmarkedTarget(known, provider);
+  const catalogue = await getCatalogue();
+  // Variants such as ":online" run a listed model with an extra option.
+  const listed = catalogue.models.find((m) => m.id === model) ?? catalogue.models.find((m) => m.id === model.split(":")[0]);
+  if (!listed && (catalogue.source === "openrouter" || !model.includes("/"))) {
+    throw new ModelChoiceError("We don't know that model. Use an id from GET /api/v1/models, e.g. \"openai/gpt-5\".");
+  }
+  return { id: model, apiName: model, listed };
+}
+
+/* ------------------------------------------------------------------ */
+/* The decision                                                        */
+/* ------------------------------------------------------------------ */
+
+/** The router's decision, re-priced for the model that's really serving it. */
+function decisionFor(base: RouteDecision, target: Target, backups: Target[], failed?: Target): RouteDecision {
+  const { benchmarked, listed } = target;
+  const { input, output } = base.tokens;
+  let cost: number | null = null;
+  if (benchmarked) cost = costUsd(benchmarked, base.tokens);
+  else if (listed && listed.pricing.inputPer1M !== null && listed.pricing.outputPer1M !== null) {
+    cost = (input * listed.pricing.inputPer1M + output * listed.pricing.outputPer1M) / 1e6;
+  }
+  const saved = cost === null ? 0 : ((base.baselineCostUsd - cost) / base.baselineCostUsd) * 100;
+  // The leaderboard's figures are for the older model, so say what really runs.
+  const newer = benchmarked && MODEL_NAMES[benchmarked.id].replacedBy;
+  const notes = [
+    base.reason,
+    newer && `${benchmarked.name} is no longer offered, so ${newer} runs in its place; scores and costs shown are for the older model.`,
+    cost === null && "We don't have its price, so cost shows as 0.",
+  ];
+  return {
+    ...base,
+    selectedModelId: target.id,
+    fallbackModelIds: backups.map((t) => t.id),
+    fallbackUsed: !!failed,
+    failedModelId: failed?.id,
+    reason: notes.filter(Boolean).join(" "),
+    estimatedCostUsd: cost ?? 0,
+    estimatedLatencyMs: benchmarked ? latencyMs(benchmarked, base.tier) : 0,
+    savingsPct: Math.max(0, Math.round(saved * 10) / 10),
+  };
+}
+
+function sandboxReply(decision: RouteDecision): string {
+  const model = getModelById(decision.selectedModelId)?.name ?? decision.selectedModelId;
+  return `Sandbox mode: no AI model was called. This prompt would go to ${model}.
+
+Live answers turn on as soon as OPENROUTER_API_KEY is set on the server, or when you add your own API key to the request.`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Run                                                                 */
+/* ------------------------------------------------------------------ */
+
+export interface ExecuteInput extends Omit<RouterExecuteRequest, "byokKey" | "byokProvider"> {
+  /** The user's own key, or undefined to use the server's. */
+  byok?: { key: string; provider: ByokProvider };
+  signal: AbortSignal;
+}
+
+/**
+ * Runs a prompt that has ALREADY passed the secret shield.
+ * Throws ModelChoiceError for a bad model and ProviderError if every try fails.
+ */
+export async function executeRoute(input: ExecuteInput): Promise<RouterExecuteResponse> {
+  const { prompt, byok, signal } = input;
+  const provider = byok?.provider ?? "openrouter";
+
+  const base = simulateRoute(
+    { prompt, policyId: input.policyId ?? defaultRoutingPolicy.id, payWithTriage: false, simulateFailover: false },
+    { requestId: newRequestId(), decidedAt: new Date().toISOString() },
+  );
+  const picks = routerPicks(base, provider);
+
+  let targets = picks;
+  if (input.mode === "manual") {
+    const chosen = await chosenTarget(input.model ?? "", provider);
+    base.reason = `You chose ${chosen.benchmarked?.name ?? chosen.listed?.name ?? chosen.id}. Auto mode would pick ${getModelById(picks[0].id)?.name ?? picks[0].id}.`;
+    // With the user's own key, only run (and bill) the model they asked for.
+    targets = byok ? [chosen] : [chosen, ...picks.filter((t) => t.id !== chosen.id)];
+  } else if (picks[0].id !== base.selectedModelId) {
+    base.reason += ` Your ${PROVIDER_LABELS[provider]} key only runs ${PROVIDER_LABELS[provider]} models, so ${getModelById(picks[0].id)?.name} is used instead.`;
+  }
+  targets = targets.slice(0, MAX_ATTEMPTS);
+
+  const key = byok?.key ?? process.env.OPENROUTER_API_KEY?.trim();
+  if (!key) {
+    const routeDecision = decisionFor(base, targets[0], targets.slice(1));
+    return { reply: sandboxReply(routeDecision), modelUsed: null, routeDecision, live: false };
+  }
+
+  let lastError = new ProviderError("unavailable");
+  for (const [i, target] of targets.entries()) {
+    try {
+      const { reply, model } = await callProvider({
+        provider,
+        key,
+        model: target.apiName,
+        prompt,
+        signal,
+        timeoutMs: ATTEMPT_TIMEOUT_MS,
+      });
+      const routeDecision = decisionFor(base, target, targets.slice(i + 1), i > 0 ? targets[0] : undefined);
+      return { reply, modelUsed: model, routeDecision, live: true };
+    } catch (err) {
+      if (!(err instanceof ProviderError)) throw err;
+      lastError = err;
+      // Only our own key's failures are logged, and never the prompt.
+      if (!byok) console.warn(`Live model failed: ${target.apiName} (${err.kind}${err.status ? `, HTTP ${err.status}` : ""})`);
+      // Another model won't fix the key or its credit, and nobody is waiting after an abort.
+      if (err.kind === "bad_key" || err.kind === "no_credit" || signal.aborted) break;
+    }
+  }
+  throw lastError;
+}
