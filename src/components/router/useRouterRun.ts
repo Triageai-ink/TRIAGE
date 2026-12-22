@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { RouteDecision, RouterSimulateRequest } from "@/types/triage";
 import { newRequestId, simulateRoute } from "@/lib/router-sim";
 import { mockResponse } from "@/lib/router-mock";
+import { simulateRouteApi } from "@/lib/api-client";
 
 export type RunPhase = "idle" | "classifying" | "failover" | "streaming" | "done" | "stopped";
 export type RunSettings = Omit<RouterSimulateRequest, "prompt">;
@@ -25,15 +26,50 @@ export const FAILOVER_MS = 700;
 /** Longest response the sandbox will stream. */
 export const SANDBOX_TOKEN_CAP = 512;
 
+type RunMeta = { requestId: string; decidedAt: string };
+
 /**
- * One playground run: classify (~300 ms) → optional failover → stream the
- * response token by token. The decision is re-derived whenever settings
- * change, so cost and savings update live without re-running.
+ * Asks POST /api/v1/router/simulate for the decision. With `meta`, the
+ * decision keeps that request's id and time (a settings change re-prices the
+ * same request). If the server can't be reached, the same logic runs in the
+ * browser so the playground keeps working. Returns null when aborted.
+ */
+async function decide(
+  prompt: string,
+  settings: RunSettings,
+  meta: RunMeta | null,
+  signal?: AbortSignal,
+): Promise<RouteDecision | null> {
+  try {
+    const d = await simulateRouteApi({ prompt, ...settings }, signal);
+    return meta ? { ...d, ...meta } : d;
+  } catch (err) {
+    if (signal?.aborted) return null;
+    console.warn("Router API unavailable; using the in-browser simulation instead.", err);
+    return simulateRoute(
+      { prompt, ...settings },
+      meta ?? { requestId: newRequestId(), decidedAt: new Date().toISOString() },
+    );
+  }
+}
+
+const settingsKey = (s: RunSettings) => `${s.policyId}|${s.payWithTriage}|${s.simulateFailover}`;
+
+/**
+ * One playground run: classify (~300 ms, or until the router API answers) →
+ * optional failover → stream the response token by token. The decision is
+ * fetched again whenever settings change, so cost and savings update live
+ * without re-running.
  */
 export function useRouterRun(settings: RunSettings) {
   const [phase, setPhase] = useState<RunPhase>("idle");
-  const [run, setRun] = useState<{ prompt: string; requestId: string; decidedAt: string } | null>(null);
+  const [run, setRun] = useState<({ prompt: string } & RunMeta) | null>(null);
+  const [decision, setDecision] = useState<RouteDecision | null>(null);
   const [output, setOutput] = useState<RunOutput | null>(null);
+  /** Bumped by every start(), so a slow answer from an earlier run is ignored. */
+  const runSeq = useRef(0);
+  /** Request id + settings the current decision was made for. */
+  const decidedFor = useRef("");
 
   const timers = useRef<number[]>([]);
   const settingsRef = useRef(settings);
@@ -51,10 +87,20 @@ export function useRouterRun(settings: RunSettings) {
   useEffect(() => clearTimers, []);
 
   const { policyId, payWithTriage, simulateFailover } = settings;
-  const decision: RouteDecision | null = useMemo(
-    () => (run ? simulateRoute({ prompt: run.prompt, policyId, payWithTriage, simulateFailover }, run) : null),
-    [run, policyId, payWithTriage, simulateFailover],
-  );
+  // Settings changed after a run was decided: re-price the same request.
+  useEffect(() => {
+    if (!run) return;
+    const s = { policyId, payWithTriage, simulateFailover };
+    const key = `${run.requestId}|${settingsKey(s)}`;
+    if (decidedFor.current === key) return;
+    const ctrl = new AbortController();
+    decide(run.prompt, s, run, ctrl.signal).then((d) => {
+      if (!d || ctrl.signal.aborted) return;
+      decidedFor.current = key;
+      setDecision(d);
+    });
+    return () => ctrl.abort();
+  }, [run, policyId, payWithTriage, simulateFailover]);
 
   const stream = (prompt: string, d: RouteDecision) => {
     const all = mockResponse(prompt, d).match(/\s*\S+/g) ?? [];
@@ -76,20 +122,26 @@ export function useRouterRun(settings: RunSettings) {
 
   const start = useCallback((prompt: string) => {
     clearTimers();
-    const meta = { requestId: newRequestId(), decidedAt: new Date().toISOString() };
-    setRun({ prompt, ...meta });
+    const seq = ++runSeq.current;
+    setRun(null);
+    setDecision(null);
     setOutput(null);
     setPhase("classifying");
 
-    later(() => {
-      const d = simulateRoute({ prompt, ...settingsRef.current }, meta);
+    const s = settingsRef.current;
+    const minWait = new Promise((r) => window.setTimeout(r, CLASSIFY_MS));
+    Promise.all([decide(prompt, s, null), minWait]).then(([d]) => {
+      if (!d || seq !== runSeq.current) return; // stopped or replaced by a newer run
+      decidedFor.current = `${d.requestId}|${settingsKey(s)}`;
+      setRun({ prompt, requestId: d.requestId, decidedAt: d.decidedAt });
+      setDecision(d);
       if (d.fallbackUsed) {
         setPhase("failover");
         later(() => stream(prompt, d), FAILOVER_MS);
       } else {
         stream(prompt, d);
       }
-    }, CLASSIFY_MS);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -36,7 +36,7 @@ export default function QuoteInspector({ quote, asset, onAsset, secondsLeft, onN
         <h2 id={`${id}-h`} className="rt-panel__title">
           HTTP 402 quote
         </h2>
-        <span className="rt-tag rt-tag--sim">Simulated · /api/v1/x402/test-quote in Step 6</span>
+        <span className="rt-tag rt-tag--sim">Sandbox · /api/v1/x402/test-quote</span>
       </div>
 
       <div className="ig-quote">

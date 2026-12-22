@@ -115,7 +115,7 @@ export function mockResponse(prompt: string, d: RouteDecision): string {
   const model = getModelById(d.selectedModelId);
   const tier = getTier(d.tier);
   const signals = d.signals.length ? d.signals.join(", ") : "none (no high-risk keywords)";
-  return `This is simulated sandbox output. Once the playground is wired to POST /api/v1/router/simulate, ${model?.name ?? "the selected model"} will answer your prompt here.
+  return `This is simulated sandbox output. Once real models are connected, ${model?.name ?? "the selected model"} will answer your prompt here.
 
 What the router saw
 • Tier: ${tier.label} (complexity ${d.complexity.toFixed(2)})

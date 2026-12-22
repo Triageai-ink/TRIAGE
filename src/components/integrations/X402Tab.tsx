@@ -1,21 +1,44 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { buildQuote, newSession, type PayAsset, type X402Session } from "@/lib/x402";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { QUOTE_TTL_SECONDS, buildQuote, newSession, type PayAsset, type X402Session } from "@/lib/x402";
+import { fetchTestQuote } from "@/lib/api-client";
 import QuoteInspector from "./QuoteInspector";
 import HandshakeTrace from "./HandshakeTrace";
 
+/**
+ * A handshake session for a quote from GET /api/v1/x402/test-quote: the
+ * server issues the quote id and expiry; the agent-side values (payer, nonce,
+ * tx hash) stay sandbox values made here. Falls back to a fully local session
+ * if the server can't be reached.
+ */
+async function quotedSession(): Promise<X402Session> {
+  const local = newSession();
+  try {
+    const { quote } = await fetchTestQuote("usdc");
+    const expiresAt = Math.floor(new Date(quote.expiresAt).getTime() / 1000);
+    return { ...local, quoteId: quote.quoteId, issuedAt: expiresAt - QUOTE_TTL_SECONDS };
+  } catch (err) {
+    console.warn("x402 quote API unavailable; using a local sandbox quote instead.", err);
+    return local;
+  }
+}
+
 export default function X402Tab({ active }: { active: boolean }) {
-  // Random values (nonce, quote id) are made on the client only
   const [session, setSession] = useState<X402Session | null>(null);
   const [asset, setAsset] = useState<PayAsset>("usdc");
   const [now, setNow] = useState(0);
   const [traceKey, setTraceKey] = useState(0);
 
-  useEffect(() => {
-    setSession(newSession());
+  const loadQuote = useCallback(async () => {
+    const s = await quotedSession();
+    setSession(s);
     setNow(Math.floor(Date.now() / 1000));
   }, []);
+
+  useEffect(() => {
+    loadQuote();
+  }, [loadQuote]);
 
   // Tick the expiry countdown only while this tab is visible
   useEffect(() => {
@@ -33,9 +56,7 @@ export default function X402Tab({ active }: { active: boolean }) {
 
   const secondsLeft = Math.max(0, Math.floor(new Date(quote.expiresAt).getTime() / 1000) - now);
   const newQuote = () => {
-    setSession(newSession());
-    setNow(Math.floor(Date.now() / 1000));
-    setTraceKey((k) => k + 1);
+    loadQuote().then(() => setTraceKey((k) => k + 1));
   };
 
   return (

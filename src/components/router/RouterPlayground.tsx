@@ -99,9 +99,9 @@ export default function RouterPlayground() {
       </div>
 
       <p className="rt-footnote">
-        Everything on this page is simulated in your browser from sample data: classifications,
-        prices, latencies and responses. It’s shaped to plug into <code>POST /api/v1/router/simulate</code>{" "}
-        in Step 6.
+        Everything on this page is simulated from sample data: classifications, prices, latencies and
+        responses. Routing decisions come from <code>POST /api/v1/router/simulate</code>; the streamed
+        responses are sandbox text.
       </p>
     </div>
   );

@@ -1,8 +1,8 @@
 /**
  * Smart Router simulation.
  *
- * SIMULATED: runs in the browser on sample data. In Step 6 the same request
- * and response shapes move behind POST /api/v1/router/simulate.
+ * SIMULATED: runs on sample data. Serves POST /api/v1/router/simulate, and
+ * runs in the browser as the playground's fallback if the API is unreachable.
  */
 import type {
   ComplexityTierId,

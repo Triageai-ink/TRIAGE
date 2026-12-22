@@ -3,8 +3,8 @@
  *
  * Builds the three-step x402 flow (402 → signed retry → settled 200) on Base
  * for the Integrations Hub. Nothing is signed or settled on-chain: signatures,
- * nonces and transaction hashes are random sandbox values. In Step 6 the quote
- * comes from /api/v1/x402/test-quote instead.
+ * nonces and transaction hashes are random sandbox values. The Integrations
+ * page takes its quote id and expiry from /api/v1/x402/test-quote.
  */
 import type { X402Quote } from "@/types/triage";
 import { API_BASE_URL, ROUTER_MODEL, SANDBOX_AGENT_WALLET } from "@/lib/integrations";
@@ -24,7 +24,8 @@ export const SANDBOX_PAY_TO = "0x8d1c4e7a2b9f06c35e8a1d47b2c09e6f3a5d8b14";
 export const FACILITATOR_URL = "https://facilitator.triage.example";
 export const RESOURCE_URL = `${API_BASE_URL}/chat/completions`;
 const MAX_TIMEOUT_SECONDS = 60;
-const QUOTE_TTL_SECONDS = 300;
+/** How long a quote stays valid, in seconds. */
+export const QUOTE_TTL_SECONDS = 300;
 
 export type PayAsset = "usdc" | "triage";
 

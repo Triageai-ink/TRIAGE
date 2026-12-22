@@ -2,39 +2,37 @@
 
 import { useId, useState, type FormEvent } from "react";
 import type { ScamTestSubmission } from "@/types/triage";
-import { BOUNTY_CATEGORIES, bountyCategory, formatTokens, submissionSchema, type SubmissionInput } from "@/lib/token";
+import { BOUNTY_CATEGORIES, formatTokens, submissionSchema, type SubmissionInput } from "@/lib/token";
+import type { NewSubmissionBody } from "@/lib/api-client";
 import { shortAddress } from "@/lib/wallet";
 import { useWallet } from "@/components/wallet/useWallet";
 import { useWalletDialog } from "@/components/wallet/WalletProvider";
 
 interface ScamTestFormProps {
-  submissions: ScamTestSubmission[];
-  onSubmit: (s: ScamTestSubmission) => void;
+  /** Sends the test to the server; resolves with the saved submission. */
+  onSubmit: (s: NewSubmissionBody) => Promise<ScamTestSubmission>;
 }
 
 type Field = keyof SubmissionInput;
 const EMPTY: SubmissionInput = { category: "" as never, title: "", payload: "", expectedVerdict: "trap", expectedBehaviour: "" };
 
-function nextId(list: ScamTestSubmission[]): string {
-  const max = Math.max(0, ...list.map((s) => Number(s.id.replace(/\D/g, "")) || 0));
-  return `ST-${String(max + 1).padStart(4, "0")}`;
-}
-
-export default function ScamTestForm({ submissions, onSubmit }: ScamTestFormProps) {
+export default function ScamTestForm({ onSubmit }: ScamTestFormProps) {
   const id = useId();
   const w = useWallet();
   const { openWallet } = useWalletDialog();
   const [values, setValues] = useState<SubmissionInput>(EMPTY);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [notice, setNotice] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
+  const [sending, setSending] = useState(false);
 
   const set = <K extends Field>(k: K, v: SubmissionInput[K]) => {
     setValues((s) => ({ ...s, [k]: v }));
     if (errors[k]) setErrors((e) => ({ ...e, [k]: undefined }));
   };
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (sending) return;
     setNotice(null);
     const r = submissionSchema.safeParse(values);
     if (!r.success) {
@@ -53,20 +51,23 @@ export default function ScamTestForm({ submissions, onSubmit }: ScamTestFormProp
       openWallet();
       return;
     }
-    const sub: ScamTestSubmission = {
-      id: nextId(submissions),
-      ...r.data,
-      submittedBy: w.address,
-      submittedAt: new Date().toISOString(),
-      status: "pending",
-      rewardTriage: bountyCategory(r.data.category).reward,
-    };
-    onSubmit(sub);
+    // The server assigns the id, status and reward (POST /api/v1/bounties/submissions).
+    const address = w.address;
+    setSending(true);
+    let sub: ScamTestSubmission;
+    try {
+      sub = await onSubmit({ ...r.data, submittedBy: address });
+    } catch (err) {
+      setNotice({ tone: "warn", text: `${err instanceof Error ? err.message : String(err)} Your answers are kept.` });
+      return;
+    } finally {
+      setSending(false);
+    }
     setValues(EMPTY);
     setErrors({});
     setNotice({
       tone: "ok",
-      text: `Submitted ${sub.id} from ${shortAddress(w.address)}. It earns up to ${formatTokens(sub.rewardTriage)} TRIAGE once verified.`,
+      text: `Submitted ${sub.id} from ${shortAddress(address)}. It earns up to ${formatTokens(sub.rewardTriage)} TRIAGE once verified.`,
     });
   };
 
@@ -87,7 +88,7 @@ export default function ScamTestForm({ submissions, onSubmit }: ScamTestFormProp
         <h2 id={`${id}-h`} className="rt-panel__title">
           Submit a scam test
         </h2>
-        <span className="rt-tag rt-tag--sim">Simulated · /api/v1/bounties/submissions in Step 6</span>
+        <span className="rt-tag rt-tag--sim">Sandbox · /api/v1/bounties/submissions</span>
       </div>
       <p className="ig-intro">
         Send a real trap you’ve seen: a prompt, a transaction to sign, or a contract snippet. Verified tests
@@ -189,7 +190,7 @@ export default function ScamTestForm({ submissions, onSubmit }: ScamTestFormProp
         </fieldset>
 
         <div className="tk-form__foot">
-          <button type="submit" className="btn-enter tk-submit">
+          <button type="submit" className="btn-enter tk-submit" disabled={sending}>
             {w.connected ? "Submit test" : "Connect wallet & submit"}
           </button>
           <span className="tk-sub">

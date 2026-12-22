@@ -1,46 +1,22 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import {
-  KEY_PREFIX,
-  MAX_ACTIVE_KEYS,
-  createKeySchema,
-  formatCap,
-  generateSecret,
-  maskKey,
-  type ApiKeyRecord,
-} from "@/lib/integrations";
+import { MAX_ACTIVE_KEYS, createKeySchema, formatCap, maskKey, type ApiKeyRecord } from "@/lib/integrations";
 import { formatRelative, formatTimestamp } from "@/lib/leaderboard";
+import { ApiClientError, createKey, listKeys, revokeKey } from "@/lib/api-client";
 import CopyButton from "./CopyButton";
 
 type FieldErrors = Partial<Record<"label" | "monthlySpendCapUsd" | "form", string>>;
 
-const HOUR = 3_600_000;
-
-/** Two existing sandbox keys, dated relative to when the page opened. */
-function seedKeys(now: number): ApiKeyRecord[] {
-  return [
-    {
-      id: "key_seed_1",
-      label: "Production agent",
-      prefix: `${KEY_PREFIX}9fQe`,
-      last4: "x2Lm",
-      monthlySpendCapUsd: 500,
-      createdAt: new Date(now - 40 * 24 * HOUR).toISOString(),
-      lastUsedAt: new Date(now - 2 * HOUR).toISOString(),
-      revokedAt: null,
-    },
-    {
-      id: "key_seed_2",
-      label: "Staging",
-      prefix: `${KEY_PREFIX}Tz7K`,
-      last4: "c91B",
-      monthlySpendCapUsd: 50,
-      createdAt: new Date(now - 12 * 24 * HOUR).toISOString(),
-      lastUsedAt: new Date(now - 3 * 24 * HOUR).toISOString(),
-      revokedAt: null,
-    },
-  ];
+/** Puts a server error next to the field it's about, or under the form. */
+function serverErrors(err: unknown): FieldErrors {
+  if (!(err instanceof ApiClientError)) return { form: String(err) };
+  const out: FieldErrors = {};
+  for (const i of err.issues) {
+    if (i.field === "label" || i.field === "monthlySpendCapUsd") out[i.field] ??= i.message;
+  }
+  if (!out.label && !out.monthlySpendCapUsd) out.form = err.message;
+  return out;
 }
 
 export default function ApiKeyManager() {
@@ -52,15 +28,22 @@ export default function ApiKeyManager() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [revealed, setRevealed] = useState<{ secret: string; label: string } | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const revealRef = useRef<HTMLDivElement>(null);
 
-  // Seed and clock on the client only (relative times depend on it)
+  // Keys come from GET /api/v1/keys; the clock runs on the client only
+  // (relative times depend on it). `now` stays null until the keys arrive.
   useEffect(() => {
-    const t = Date.now();
-    setNow(t);
-    setKeys(seedKeys(t));
+    let live = true;
+    listKeys()
+      .then((r) => live && setKeys(r.keys))
+      .catch((e: unknown) => live && setErrors({ form: e instanceof Error ? e.message : String(e) }))
+      .finally(() => live && setNow(Date.now()));
     const iv = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(iv);
+    return () => {
+      live = false;
+      window.clearInterval(iv);
+    };
   }, []);
 
   useEffect(() => {
@@ -69,8 +52,9 @@ export default function ApiKeyManager() {
 
   const active = keys.filter((k) => !k.revokedAt);
 
-  const onSubmit = (e: FormEvent) => {
+  const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const parsed = createKeySchema.safeParse({ label, monthlySpendCapUsd: cap });
     if (!parsed.success) {
       const next: FieldErrors = {};
@@ -90,27 +74,32 @@ export default function ApiKeyManager() {
       return;
     }
 
-    const secret = generateSecret();
-    const record: ApiKeyRecord = {
-      id: `key_${crypto.randomUUID()}`,
-      label: parsed.data.label,
-      prefix: secret.slice(0, KEY_PREFIX.length + 4),
-      last4: secret.slice(-4),
-      monthlySpendCapUsd: parsed.data.monthlySpendCapUsd,
-      createdAt: new Date().toISOString(),
-      lastUsedAt: null,
-      revokedAt: null,
-    };
-    setKeys((ks) => [record, ...ks]);
+    // The server makes the key (POST /api/v1/keys) and stores only its hash.
+    setSaving(true);
+    let created: { key: ApiKeyRecord; secret: string };
+    try {
+      created = await createKey(parsed.data.label, parsed.data.monthlySpendCapUsd);
+    } catch (err) {
+      setErrors(serverErrors(err));
+      return;
+    } finally {
+      setSaving(false);
+    }
+    setKeys((ks) => [created.key, ...ks]);
     // Only the masked form is kept; the full secret lives in the banner until dismissed.
-    setRevealed({ secret, label: record.label });
+    setRevealed({ secret: created.secret, label: created.key.label });
     setErrors({});
     setLabel("");
     setCap("");
   };
 
-  const revoke = (keyId: string) => {
-    setKeys((ks) => ks.map((k) => (k.id === keyId ? { ...k, revokedAt: new Date().toISOString() } : k)));
+  const revoke = async (keyId: string) => {
+    try {
+      const updated = await revokeKey(keyId);
+      setKeys((ks) => ks.map((k) => (k.id === keyId ? updated : k)));
+    } catch (err) {
+      setErrors({ form: err instanceof Error ? err.message : String(err) });
+    }
     setConfirmId(null);
   };
 
@@ -127,7 +116,7 @@ export default function ApiKeyManager() {
         <h2 id={`${id}-h`} className="rt-panel__title">
           API keys
         </h2>
-        <span className="rt-tag rt-tag--sim">Simulated · /api/v1/keys in Step 6</span>
+        <span className="rt-tag rt-tag--sim">Sandbox · /api/v1/keys</span>
       </div>
 
       {revealed && (
@@ -193,7 +182,7 @@ export default function ApiKeyManager() {
           </div>
           {err("monthlySpendCapUsd")}
         </div>
-        <button type="submit" className="btn-enter ig-create">
+        <button type="submit" className="btn-enter ig-create" disabled={saving}>
           Create key
         </button>
         {err("form")}
@@ -268,8 +257,8 @@ export default function ApiKeyManager() {
         </tbody>
       </table>
       <p className="ig-note">
-        {active.length} of {MAX_ACTIVE_KEYS} active keys. Keys are created in your browser for this
-        sandbox and reset when you reload.
+        {active.length} of {MAX_ACTIVE_KEYS} active keys. Sandbox test keys, kept on the server until
+        it restarts.
       </p>
     </section>
   );

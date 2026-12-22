@@ -188,6 +188,19 @@ export interface ApiKeyRecord {
   revokedAt: string | null;
 }
 
+/** Body of GET /api/v1/keys. */
+export interface ListKeysResponse {
+  keys: ApiKeyRecord[];
+  activeCount: number;
+  maxActiveKeys: number;
+}
+
+/** Body of POST /api/v1/keys. `secret` is shown this once and never again. */
+export interface CreateKeyResponse {
+  key: ApiKeyRecord;
+  secret: string;
+}
+
 export const createKeySchema = z.object({
   label: z
     .string()

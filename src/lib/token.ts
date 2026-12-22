@@ -3,7 +3,7 @@
  *
  * PLACEHOLDER: the token isn't deployed. Its address, price, tier thresholds,
  * wallet balances and bounty rewards are sandbox values until launch, when
- * they come from /api/v1/token/tier and /api/v1/bounties/submissions (Step 6).
+ * they are served by /api/v1/token/tier and /api/v1/bounties/submissions.
  */
 import { z } from "zod";
 import type { BountyCategory } from "@/types/triage";
@@ -81,6 +81,23 @@ export function simulatedBalance(address: string, isDemo: boolean): number {
   let h = 0;
   for (const ch of address.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return SIMULATED_BALANCES[h % SIMULATED_BALANCES.length];
+}
+
+/** Body of GET /api/v1/token/tier. */
+export interface TokenTierResponse {
+  /** The wallet address, in checksummed form. */
+  address: string;
+  /** $TRIAGE held, in whole tokens. */
+  balance: number;
+  /** Discount tier the balance qualifies for, or null below Starter. */
+  tier: DiscountTier | null;
+  /** The next tier up, or null at the top tier. */
+  nextTier: DiscountTier | null;
+  /** $TRIAGE still needed to reach nextTier (0 at the top tier). */
+  toNextTier: number;
+  isDemo: boolean;
+  /** True while balances are sandbox values, not read on-chain. */
+  simulated: boolean;
 }
 
 /* ------------------------------------------------------------------ */

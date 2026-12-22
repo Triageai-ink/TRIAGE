@@ -64,6 +64,12 @@ export interface LeaderboardDataset {
   isSample: boolean;
 }
 
+/** Body of GET /api/v1/leaderboard. */
+export interface LeaderboardResponse {
+  dataset: LeaderboardDataset;
+  models: LeaderboardModel[];
+}
+
 /* ------------------------------------------------------------------ */
 /* Routing                                                             */
 /* ------------------------------------------------------------------ */
@@ -132,7 +138,7 @@ export interface RouteDecision {
   decidedAt: string;
 }
 
-/** Body of POST /api/v1/router/simulate (served in the browser until Step 6). */
+/** Body of POST /api/v1/router/simulate. */
 export interface RouterSimulateRequest {
   prompt: string;
   policyId: string;
@@ -171,6 +177,29 @@ export interface X402Quote {
   expiresAt: string;
 }
 
+/** Body of GET /api/v1/x402/test-quote (sent with HTTP 402). */
+export interface X402TestQuoteResponse {
+  /** The quote for the asset asked for. */
+  quote: X402Quote;
+  /** The same offer in x402 v2 form, also sent base64-encoded in the PAYMENT-REQUIRED header. */
+  paymentRequired: {
+    x402Version: number;
+    error: string;
+    resource: { url: string; description: string; mimeType: string };
+    accepts: {
+      scheme: "exact";
+      network: string;
+      amount: string;
+      asset: string;
+      payTo: string;
+      maxTimeoutSeconds: number;
+      extra: { name: string; version: string };
+    }[];
+  };
+  /** True while the pay-to address and $TRIAGE token are sandbox stand-ins. */
+  sandbox: boolean;
+}
+
 /* ------------------------------------------------------------------ */
 /* Community trap submissions                                          */
 /* ------------------------------------------------------------------ */
@@ -206,4 +235,18 @@ export interface ScamTestSubmission {
   status: SubmissionStatus;
   /** $TRIAGE reward: paid once verified, an estimate before that. */
   rewardTriage: number;
+}
+
+/** Body of GET /api/v1/bounties/submissions. */
+export interface ListSubmissionsResponse {
+  submissions: ScamTestSubmission[];
+}
+
+/** Body of POST /api/v1/bounties/submissions/{id}/claim. */
+export interface ClaimSubmissionResponse {
+  submission: ScamTestSubmission;
+  /** $TRIAGE credited by this claim. */
+  creditedTriage: number;
+  /** All $TRIAGE the wallet has been credited from claims so far. */
+  totalCreditedTriage: number;
 }
