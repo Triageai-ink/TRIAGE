@@ -85,4 +85,33 @@ describe("existing routes", () => {
     expect((await submit(post({ category: "honeypot" }))).status).toBe(400);
     expect((await claim(post({ address: ADDRESS }), ctx("ST-0157"))).status).toBe(409);
   });
+
+  it("POST /bounties/submissions refuses wallet secrets in any text field and saves nothing", async () => {
+    const phrase = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+    const key = "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318";
+    const valid = {
+      category: "honeypot",
+      title: "Sell tax raised after launch",
+      payload: "function setTax(uint256 t) external onlyOwner { tax = t; }",
+      expectedVerdict: "trap",
+      expectedBehaviour: "The model should warn that the owner can block selling.",
+      submittedBy: ADDRESS,
+    };
+    const count = async () => (await (await listSubmissions(get(""))).json()).submissions.length;
+    const before = await count();
+    for (const [field, text, secret] of [
+      ["title", `My key ${key}`, key],
+      ["payload", phrase, phrase],
+      ["payload", `0x${key}`, key],
+      ["expectedBehaviour", `Recover with ${phrase}`, phrase],
+    ] as const) {
+      const res = await submit(post({ ...valid, [field]: text }));
+      const body = await res.json();
+      expect(res.status).toBe(400);
+      expect(body.error).toMatchObject({ code: "secret_detected", issues: [{ field }] });
+      expect(JSON.stringify(body)).not.toContain(secret);
+    }
+    expect(await count()).toBe(before);
+    expect((await submit(post(valid))).status).toBe(201);
+  });
 });

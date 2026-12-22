@@ -1,8 +1,8 @@
 /**
  * Seed-phrase & private-key shield.
  *
- * Every route that sends text to an outside AI provider must call this first,
- * so wallet secrets never leave our server. It fails safe: anything that looks
+ * Every route that sends text to an outside AI provider, or saves text that
+ * others can read, must call this first, so wallet secrets are never passed on. It fails safe: anything that looks
  * like a secret is refused, and the result never contains the matched text.
  *
  * A raw transaction hash is 64 hex characters, exactly like a private key, so
@@ -56,4 +56,12 @@ export const SECRET_MESSAGES: Record<SecretKind, string> = {
     "This looks like it contains a wallet seed phrase, so it was blocked and not sent to any AI model. Remove it and try again. Never share a seed phrase with anyone. If this one is real, move your funds to a new wallet.",
   private_key:
     "This looks like it contains a private key, so it was blocked and not sent to any AI model. Remove it and try again. Transaction hashes look the same as private keys, so leave out full hashes too. If this is a real key, move your funds to a new wallet.",
+};
+
+/** For text that would be saved and shown publicly instead of sent to a model. */
+export const PUBLIC_SECRET_MESSAGES: Record<SecretKind, string> = {
+  seed_phrase:
+    "This looks like it contains a wallet seed phrase, so it was blocked and not submitted. Submissions are public. Remove it and try again. If it's real, move your funds to a new wallet.",
+  private_key:
+    "This looks like it contains a private key, so it was blocked and not submitted. Submissions are public. Remove it and try again. Transaction hashes look the same, so leave out full hashes too. If it's a real key, move your funds to a new wallet.",
 };

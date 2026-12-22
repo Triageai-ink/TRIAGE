@@ -34,7 +34,7 @@ Everything works without a key: live requests then get a sandbox reply. To turn 
 | `POST /api/v1/router/execute` | `{ prompt, mode: "auto" \| "manual", model?, byokKey?, byokProvider?, policyId? }` → `{ reply, modelUsed, routeDecision, live }`. Blocks wallet secrets, picks a model, and moves to a backup if one fails. |
 | `GET /api/v1/health` | `{ ok: true, liveAiConfigured }`. Says whether the server has an OpenRouter key, never what it is. |
 
-- `src/server/secret-shield.ts`: refuses prompts that look like they contain a seed phrase or private key. Call it in any new route that sends text to an AI provider.
+- `src/server/secret-shield.ts`: refuses prompts that look like they contain a seed phrase or private key. Call it in any new route that sends text to an AI provider or publishes it. Scam-test submissions use it too, because they're listed publicly.
 - `src/server/models.ts`: the live catalogue, and the names used to call each leaderboard model (`MODEL_NAMES`).
 - `src/server/live-router.ts`, `src/server/providers.ts`: picking, calling and failing over between models. A user's own key and prompt are never stored or logged.
 
