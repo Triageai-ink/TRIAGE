@@ -153,7 +153,7 @@ export interface RouterSimulateRequest {
 export interface X402Quote {
   quoteId: string;
   scheme: "exact";
-  /** Chain the payment settles on, e.g. "base". */
+  /** Chain the payment settles on, as a CAIP-2 id, e.g. "eip155:8453" for Base. */
   network: string;
   /** Token contract address of the asset to pay with. */
   asset: string;

@@ -1,17 +1,23 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import PageShell from "@/components/PageShell";
-import ComingSoon from "@/components/ComingSoon";
+import IntegrationsHeader from "@/components/integrations/IntegrationsHeader";
+import IntegrationsHub from "@/components/integrations/IntegrationsHub";
 
-export const metadata: Metadata = { title: "Integrations" };
+export const metadata: Metadata = {
+  title: "Integrations Hub",
+  description:
+    "Connect to TRIAGE with an OpenAI-compatible API, an MCP server, or pay-per-request with x402 on Base.",
+};
 
 export default function IntegrationsPage() {
   return (
-    <PageShell label="Integrations">
-      <ComingSoon
-        eyebrow="Integrations"
-        title="Connect TRIAGE to your stack"
-        description="SDKs, wallet hooks and API access for routing requests through trap-tested models."
-      />
+    <PageShell label="Integrations Hub">
+      <IntegrationsHeader />
+      {/* Reading ?tab= opts the hub into client rendering */}
+      <Suspense fallback={<div className="lb-panel lb-loading">Loading integrations…</div>}>
+        <IntegrationsHub />
+      </Suspense>
     </PageShell>
   );
 }

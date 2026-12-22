@@ -4,6 +4,7 @@ import "./globals.css";
 import "@/styles/pages.css";
 import "@/styles/leaderboard.css";
 import "@/styles/router.css";
+import "@/styles/integrations.css";
 
 export const metadata: Metadata = {
   title: {
