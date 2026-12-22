@@ -8,7 +8,8 @@ import { useWalletDialog } from "@/components/wallet/WalletProvider";
 
 interface SubmissionsTableProps {
   submissions: ScamTestSubmission[];
-  onClaim: (id: string) => void;
+  /** Claims the reward on the server; rejects with a message if it can't. */
+  onClaim: (id: string) => Promise<void>;
   highlightId: string | null;
 }
 
@@ -20,28 +21,35 @@ const STATUS: Record<SubmissionStatus, { label: string; cls: string }> = {
   rejected: { label: "Rejected", cls: "tk-status--warn" },
 };
 
-const CLAIM_MS = 900;
-
 export default function SubmissionsTable({ submissions, onClaim, highlightId }: SubmissionsTableProps) {
   const id = useId();
   const w = useWallet();
   const { openWallet } = useWalletDialog();
   const [claiming, setClaiming] = useState<string | null>(null);
   const [announce, setAnnounce] = useState("");
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const [claimError, setClaimError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => () => void (mounted.current = false), []);
 
-  const claim = (s: ScamTestSubmission) => {
+  const claim = async (s: ScamTestSubmission) => {
     if (!w.connected) {
       openWallet();
       return;
     }
     setClaiming(s.id);
-    timer.current = window.setTimeout(() => {
-      onClaim(s.id);
-      setClaiming(null);
-      setAnnounce(`Claimed ${formatTokens(s.rewardTriage)} TRIAGE for ${s.id}.`);
-    }, CLAIM_MS);
+    setClaimError(null);
+    try {
+      await onClaim(s.id);
+      if (mounted.current) setAnnounce(`Claimed ${formatTokens(s.rewardTriage)} TRIAGE for ${s.id}.`);
+    } catch (err) {
+      const msg = `Couldn’t claim ${s.id}: ${err instanceof Error ? err.message : String(err)}`;
+      if (mounted.current) {
+        setClaimError(msg);
+        setAnnounce(msg);
+      }
+    } finally {
+      if (mounted.current) setClaiming(null);
+    }
   };
 
   const claimable = submissions.filter((s) => s.status === "verified").reduce((n, s) => n + s.rewardTriage, 0);
@@ -116,6 +124,7 @@ export default function SubmissionsTable({ submissions, onClaim, highlightId }: 
           })}
         </tbody>
       </table>
+      {claimError && <p className="tk-notice tk-notice--warn">{claimError}</p>}
       <p className="sr-only" role="status">
         {announce}
       </p>

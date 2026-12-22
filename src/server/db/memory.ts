@@ -10,7 +10,7 @@
  */
 import type { ScamTestSubmission } from "@/types/triage";
 import type { ApiKeyRecord } from "@/lib/integrations";
-import { scamSubmissions } from "@/lib/mock-data";
+import { sampleApiKeys, scamSubmissions } from "@/lib/mock-data";
 import type {
   ApiKeyStore,
   ClaimResult,
@@ -33,14 +33,21 @@ class MemoryApiKeyStore implements ApiKeyStore {
   /** ownerId → keyId → stored key */
   private byOwner = new Map<string, Map<string, NewApiKey>>();
 
+  /** A new owner starts with the two sample keys (no secret, so unusable). */
   private keysOf(ownerId: string) {
     let m = this.byOwner.get(ownerId);
-    if (!m) this.byOwner.set(ownerId, (m = new Map()));
+    if (!m) {
+      // Stored in reverse so list() (newest stored first) shows them in their sample order.
+      const seeds = sampleApiKeys(Date.now()).reverse();
+      m = new Map(seeds.map((record) => [record.id, { record, secretHash: "" }]));
+      this.byOwner.set(ownerId, m);
+    }
     return m;
   }
 
+  /** Newest created first; the sample keys keep their own order at the end. */
   async list(ownerId: string): Promise<ApiKeyRecord[]> {
-    return [...this.keysOf(ownerId).values()].map((k) => copy(k.record)).sort(newestFirst);
+    return [...this.keysOf(ownerId).values()].reverse().map((k) => copy(k.record));
   }
 
   async create(ownerId: string, key: NewApiKey): Promise<ApiKeyRecord> {

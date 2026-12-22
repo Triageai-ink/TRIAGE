@@ -95,9 +95,9 @@ export default function IntegrationsHub() {
       ))}
 
       <p className="rt-footnote">
-        Sandbox: API keys are generated in your browser and never leave it, and x402 traces are
-        simulated, with nothing signed or settled on-chain. Step 6 connects them to{" "}
-        <code>/api/v1/keys</code> and <code>/api/v1/x402/test-quote</code>.
+        Sandbox: API keys come from <code>/api/v1/keys</code> and are test keys kept in server memory (only
+        a hash of each secret is stored). x402 quotes come from <code>/api/v1/x402/test-quote</code>; the
+        traces are simulated, with nothing signed or settled on-chain.
       </p>
     </div>
   );

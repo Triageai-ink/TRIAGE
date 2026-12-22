@@ -3,7 +3,7 @@
  *
  * PLACEHOLDER: the token isn't deployed. Its address, price, tier thresholds,
  * wallet balances and bounty rewards are sandbox values until launch, when
- * they come from /api/v1/token/tier and /api/v1/bounties/submissions (Step 6).
+ * they are served by /api/v1/token/tier and /api/v1/bounties/submissions.
  */
 import { z } from "zod";
 import type { BountyCategory } from "@/types/triage";

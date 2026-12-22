@@ -40,7 +40,7 @@ export default function WalletStatusCard({ balance, tier }: WalletStatusCardProp
         <h2 id={`${id}-h`} className="rt-panel__title">
           Wallet &amp; discount tier
         </h2>
-        <span className="rt-tag rt-tag--sim">Simulated · /api/v1/token/tier in Step 6</span>
+        <span className="rt-tag rt-tag--sim">Simulated · /api/v1/token/tier</span>
       </div>
 
       {!w.connected || !w.address || balance === null ? (

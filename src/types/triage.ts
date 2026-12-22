@@ -138,7 +138,7 @@ export interface RouteDecision {
   decidedAt: string;
 }
 
-/** Body of POST /api/v1/router/simulate (served in the browser until Step 6). */
+/** Body of POST /api/v1/router/simulate. */
 export interface RouterSimulateRequest {
   prompt: string;
   policyId: string;
