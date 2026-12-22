@@ -12,6 +12,7 @@ import type {
 } from "@/types/triage";
 import { defaultRoutingPolicy, getModelById, leaderboardModels } from "@/lib/mock-data";
 import { candidatesFor, costUsd, getPolicy, latencyMs, newRequestId, simulateRoute } from "@/lib/router-sim";
+import { countHostedRequest } from "@/server/daily-cap";
 import { getCatalogue, MODEL_NAMES } from "@/server/models";
 import { callProvider, PROVIDER_LABELS, ProviderError } from "@/server/providers";
 
@@ -140,7 +141,8 @@ export interface ExecuteInput extends Omit<RouterExecuteRequest, "byokKey" | "by
 
 /**
  * Runs a prompt that has ALREADY passed the secret shield.
- * Throws ModelChoiceError for a bad model and ProviderError if every try fails.
+ * Throws ModelChoiceError for a bad model, DailyCapError if the server's key
+ * has no requests left today, and ProviderError if every try fails.
  */
 export async function executeRoute(input: ExecuteInput): Promise<RouterExecuteResponse> {
   const { prompt, byok, signal } = input;
@@ -168,6 +170,9 @@ export async function executeRoute(input: ExecuteInput): Promise<RouterExecuteRe
     const routeDecision = decisionFor(base, targets[0], targets.slice(1));
     return { reply: sandboxReply(routeDecision), modelUsed: null, routeDecision, live: false };
   }
+
+  // Counted once per request, only when the server's key is about to be used.
+  if (!byok) await countHostedRequest();
 
   let lastError = new ProviderError("unavailable");
   for (const [i, target] of targets.entries()) {
