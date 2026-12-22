@@ -208,7 +208,7 @@ button { font: inherit; cursor: pointer; }
 
 /* ===== 3. main ===== */
 .screen--main {
-  background: var(--black) url("../img/main-bg.jpg") center / cover no-repeat;
+  background: var(--black) url("/assets/img/main-bg.jpg") center / cover no-repeat;
   overflow-y: auto;
 }
 .nav {
