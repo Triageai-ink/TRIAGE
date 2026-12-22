@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ByokProvider } from "@/types/triage";
+import { LEADERBOARD_ENABLED } from "@/lib/features";
 import { defaultRoutingPolicy } from "@/lib/mock-data";
 import type { StarterPrompt } from "@/lib/router-mock";
 import PlaygroundHeader from "./PlaygroundHeader";
@@ -68,7 +69,7 @@ export default function RouterPlayground() {
     <div className="rt">
       <PlaygroundHeader remaining={quota.remaining} total={quota.total} live={liveMode} />
 
-      {compareId && bannerOpen && (
+      {LEADERBOARD_ENABLED && compareId && bannerOpen && (
         <ModelCompareBanner modelId={compareId} decision={decided} onDismiss={() => setBannerOpen(false)} />
       )}
 

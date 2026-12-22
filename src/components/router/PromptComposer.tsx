@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import { PHASE2_TOKEN_ENABLED } from "@/lib/features";
 import { getTier } from "@/lib/mock-data";
 import type { ByokProvider } from "@/types/triage";
 import { STARTER_PROMPTS, type StarterPrompt } from "@/lib/router-mock";
@@ -137,7 +138,10 @@ export default function PromptComposer({
             </div>
             <p id={`${id}-byok`} className="rt-byok__note">
               Your prompt goes to a real AI model. Your key is used for this request only and is never stored
-              or logged. The discount and failover switches only affect simulated runs.
+              or logged.{" "}
+              {PHASE2_TOKEN_ENABLED
+                ? "The discount and failover switches only affect simulated runs."
+                : "The failover switch only affects simulated runs."}
             </p>
           </div>
         )}

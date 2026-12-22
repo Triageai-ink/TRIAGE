@@ -153,3 +153,60 @@ input, select, textarea { font: inherit; }
   .nav__links { gap: 8px; }
   .nav__links a { font-size: 12px; }
 }
+
+/* "Coming Soon" nav item and its teaser dialog (dialog frame: wallet.css) */
+.nav-soon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin: -5px 0;
+  padding: 4px 12px;
+  border: 1px solid rgba(200, 170, 255, .28);
+  border-radius: 999px;
+  background: rgba(123, 60, 255, .12);
+  color: #d9ccff;
+  font-size: 13px;
+  letter-spacing: .04em;
+  white-space: nowrap;
+  transition: background .2s, border-color .2s, color .2s;
+}
+.nav-soon:hover, .nav-soon:focus-visible {
+  border-color: rgba(200, 170, 255, .6);
+  background: rgba(123, 60, 255, .26);
+  color: var(--text);
+  outline: none;
+}
+.nav-soon__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--violet-bright);
+  animation: soonPulse 2.4s ease-out infinite;
+}
+@keyframes soonPulse {
+  0% { box-shadow: 0 0 0 0 rgba(154, 107, 255, .7); }
+  70%, 100% { box-shadow: 0 0 0 7px rgba(154, 107, 255, 0); }
+}
+.soon { width: min(400px, calc(100vw - 32px)); }
+.soon__panel { position: relative; padding: 44px 28px 40px; text-align: center; }
+.soon__close { position: absolute; top: 14px; right: 14px; }
+.soon__orb {
+  display: block;
+  width: 12px;
+  height: 12px;
+  margin: 0 auto 26px;
+  border-radius: 50%;
+  background: var(--violet-bright);
+  box-shadow: 0 0 22px 6px var(--violet-glow), 0 0 70px 26px rgba(123, 60, 255, .3);
+}
+.soon__title { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; }
+.soon__text { margin: 10px 0 0; color: var(--muted); font-size: 15px; }
+/* phones: the link row scrolls, so it would clip a pill that overhangs it */
+@media (max-width: 760px) {
+  .nav__links { align-items: center; }
+  .nav-soon { margin: 0; }
+}
+@media (max-width: 380px) {
+  .nav-soon { gap: 6px; padding: 4px 9px; font-size: 12px; }
+}

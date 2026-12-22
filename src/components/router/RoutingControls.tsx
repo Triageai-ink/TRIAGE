@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 import type { RouteDecision } from "@/types/triage";
+import { PHASE2_TOKEN_ENABLED } from "@/lib/features";
 import { routingPolicies } from "@/lib/mock-data";
 import { TRIAGE_DISCOUNT_PCT, formatPer1k, formatUsd } from "@/lib/router-sim";
 import Switch from "./Switch";
@@ -91,29 +92,31 @@ export default function RoutingControls({
         <p className="rt-field__desc">{POLICY_COPY[policyId]?.desc}</p>
       </div>
 
-      <div className="rt-field rt-field--switch">
-        <Switch
-          checked={payWithTriage}
-          onChange={onPayWithTriage}
-          label="$TRIAGE Payment Discount"
-          badge={`−${TRIAGE_DISCOUNT_PCT}%`}
-          description={`Pay with $TRIAGE for ${TRIAGE_DISCOUNT_PCT}% off every routed request.`}
-        />
-        {full !== null && discounted !== null && (
-          <p className={`rt-live${payWithTriage ? " is-on" : ""}`} aria-live="polite">
-            {payWithTriage ? (
-              <>
-                <s>{formatUsd(full)}</s> → <strong>{formatUsd(discounted)}</strong> per request · saves{" "}
-                {formatPer1k(full - discounted).replace(" / 1K requests", "")} per 1K requests
-              </>
-            ) : (
-              <>
-                Turn on to pay {formatUsd(discounted)} instead of {formatUsd(full)} per request.
-              </>
-            )}
-          </p>
-        )}
-      </div>
+      {PHASE2_TOKEN_ENABLED && (
+        <div className="rt-field rt-field--switch">
+          <Switch
+            checked={payWithTriage}
+            onChange={onPayWithTriage}
+            label="$TRIAGE Payment Discount"
+            badge={`−${TRIAGE_DISCOUNT_PCT}%`}
+            description={`Pay with $TRIAGE for ${TRIAGE_DISCOUNT_PCT}% off every routed request.`}
+          />
+          {full !== null && discounted !== null && (
+            <p className={`rt-live${payWithTriage ? " is-on" : ""}`} aria-live="polite">
+              {payWithTriage ? (
+                <>
+                  <s>{formatUsd(full)}</s> → <strong>{formatUsd(discounted)}</strong> per request · saves{" "}
+                  {formatPer1k(full - discounted).replace(" / 1K requests", "")} per 1K requests
+                </>
+              ) : (
+                <>
+                  Turn on to pay {formatUsd(discounted)} instead of {formatUsd(full)} per request.
+                </>
+              )}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="rt-field rt-field--switch">
         <Switch

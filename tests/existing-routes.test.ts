@@ -29,7 +29,7 @@ describe("existing routes", () => {
   });
 
   it("GET /x402/test-quote", async () => {
-    const res = testQuote(get("?asset=triage"));
+    const res = testQuote(get("?asset=usdc"));
     expect(res.status).toBe(402);
     expect(res.headers.get("PAYMENT-REQUIRED")).toBeTruthy();
     expect((await res.json()).sandbox).toBe(true);

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PHASE2_TOKEN_ENABLED } from "@/lib/features";
 
 const CARDS = [
   {
@@ -13,7 +14,9 @@ const CARDS = [
   },
   {
     title: "x402 Agent Pay",
-    body: "Autonomous HTTP 402 pay-per-call with USDC or $TRIAGE discounts.",
+    body: PHASE2_TOKEN_ENABLED
+      ? "Autonomous HTTP 402 pay-per-call with USDC or $TRIAGE discounts."
+      : "Autonomous HTTP 402 pay-per-call with USDC on Base.",
     href: "/integrations?tab=x402",
   },
 ] as const;
