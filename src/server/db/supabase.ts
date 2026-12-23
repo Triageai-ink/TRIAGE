@@ -1,5 +1,5 @@
 /**
- * Supabase implementation of the API-key and usage-log stores.
+ * Supabase implementation of the API-key, usage-log and payment stores.
  *
  * Every key belongs to the wallet in its owner_wallet column (lowercase), and
  * every query made for a wallet filters on it. The column is added by
@@ -8,12 +8,14 @@
  */
 import { z } from "zod";
 import type { ApiKeyRecord } from "@/lib/integrations";
+import type { PaymentRecord } from "@/lib/payments";
 import { filtersSchema, jobSchema, routingModeSchema, type KeyStack } from "@/lib/smart-router";
 import { StorageError, supabaseRequest } from "@/server/supabase";
-import type { ApiKeyStore, NewApiKey, UsageLog, UsageLogStore } from "./types";
+import type { ApiKeyStore, NewApiKey, PaymentStore, UsageLog, UsageLogStore } from "./types";
 
 const KEYS = "triage_api_keys";
 const LOGS = "triage_usage_logs";
+const PAYMENTS = "triage_payments";
 /** Everything except key_hash, which never needs to be read back. */
 const COLUMNS = "id,name,key_prefix,spend_cap_usd,spent_usd,request_count,revoked,created_at,last_used_at,job,filters,routing_mode,selected_models";
 /** Tries at adding usage when other requests update the same key at once. */
@@ -182,5 +184,59 @@ export const supabaseUsageLogs: UsageLogStore = {
         status: log.status,
       },
     });
+  },
+};
+
+const PAYMENT_COLUMNS = "owner_wallet,api_key_id,credit_usd,fee_usd,total_usdc,tx_hash,chain,status";
+const paymentRow = z.object({
+  owner_wallet: z.string(),
+  api_key_id: z.string(),
+  credit_usd: z.coerce.number(),
+  fee_usd: z.coerce.number(),
+  total_usdc: z.coerce.number(),
+  tx_hash: z.string(),
+  chain: z.string(),
+  status: z.string(),
+});
+
+function toPayment(row: unknown): PaymentRecord {
+  const parsed = paymentRow.safeParse(row);
+  if (!parsed.success) throw new StorageError(`${PAYMENTS} row has an unexpected shape`);
+  const r = parsed.data;
+  return {
+    ownerWallet: r.owner_wallet,
+    apiKeyId: r.api_key_id,
+    creditUsd: r.credit_usd,
+    feeUsd: r.fee_usd,
+    totalUsdc: r.total_usdc,
+    txHash: r.tx_hash,
+    chain: r.chain,
+    status: r.status,
+  };
+}
+
+export const supabasePayments: PaymentStore = {
+  async findByTx(txHash) {
+    const rows = await supabaseRequest(PAYMENTS, { query: [["select", PAYMENT_COLUMNS], ["tx_hash", `eq.${txHash}`], ["limit", "1"]] });
+    return rows.length ? toPayment(rows[0]) : null;
+  },
+
+  async create(p) {
+    const rows = await supabaseRequest(PAYMENTS, {
+      method: "POST",
+      query: [["select", PAYMENT_COLUMNS]],
+      body: {
+        owner_wallet: p.ownerWallet,
+        api_key_id: p.apiKeyId,
+        credit_usd: p.creditUsd,
+        fee_usd: p.feeUsd,
+        total_usdc: p.totalUsdc,
+        tx_hash: p.txHash,
+        chain: p.chain,
+        status: p.status,
+      },
+      returnRows: true,
+    });
+    return toPayment(rows[0]);
   },
 };

@@ -1,27 +1,9 @@
-/* ===== Integrations Hub =====
+/* ===== Router (key builder) and Integrations =====
    Reuses .lb-panel, .lb-pill, .lb-select, .lb-fresh, .btn-enter, .lb-btn-ghost,
    the rt- panel/tag/segment/switch pieces and the globals.css tokens.
    Everything new is prefixed ig-. */
 
-/* Side gutters: 16px on phones, 24px from 640px, then the shared .content value.
-   Never less than the phone's own safe area (notch in landscape). */
-.content.ig-page {
-  padding-left: max(16px, env(safe-area-inset-left));
-  padding-right: max(16px, env(safe-area-inset-right));
-  overflow-x: clip; /* nothing wide can slide the page sideways */
-}
-@media (min-width: 640px) {
-  .content.ig-page {
-    padding-left: max(clamp(24px, 4vw, 56px), env(safe-area-inset-left));
-    padding-right: max(clamp(24px, 4vw, 56px), env(safe-area-inset-right));
-  }
-}
-@media (max-width: 639px) {
-  /* iOS zooms in on fields under 16px and stays zoomed, cutting off the left edge */
-  .ig-page :is(input:not([type="checkbox"]), select, textarea) { font-size: 16px; }
-}
-
-.ig-header { margin-bottom: 4px; }
+.ig--spaced { margin-top: 28px; }
 .ig-tabs { margin: 28px 0 20px; }
 .ig-tabs .lb-pill:not(.is-active) { background: rgba(10, 7, 18, .72); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .ig-stack { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
@@ -331,7 +313,7 @@
   .ig-tool { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
-  .ig-tabs .lb-pill { flex: 1 1 auto; text-align: center; }
+  .ig-tabs .lb-pill { padding: 8px 14px; font-size: 13px; }
   .ig-form { grid-template-columns: minmax(0, 1fr); }
   .ig .btn-enter.ig-create { width: 100%; }
   .ig-policy { grid-template-columns: minmax(0, 1fr); }
@@ -413,7 +395,7 @@
 .ig-build__none { margin: 0; padding: 28px 0; color: var(--muted); font-size: 14px; text-align: center; }
 .ig-build__hint { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; }
 .ig-build__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; grid-column: 1 / -1; }
-.ig-build__bar { margin: 0; padding-top: 20px; border-top: 1px solid rgba(255, 255, 255, .06); }
+.ig-form.ig-build__bar { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); margin: 0; padding-top: 20px; border-top: 1px solid rgba(255, 255, 255, .06); }
 
 .ig-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
 .ig-mode {
@@ -513,4 +495,50 @@
   .ig-model__main { flex-basis: calc(100% - 96px); }
   .ig-model__side { display: flex; flex-basis: 100%; align-items: center; justify-content: space-between; }
   .ig-keys td[data-label="Name"] { grid-column: 1 / -1; }
+}
+
+/* checkout: what the chosen models cost, above the create button */
+.ig-pay { grid-column: 1 / -1; min-width: 0; padding: 18px; border: 1px solid rgba(154, 107, 255, .35); border-radius: 14px; background: rgba(123, 60, 255, .08); }
+.ig-pay--free { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 14px 18px; color: var(--muted); font-size: 14px; }
+.ig-pay--free strong { color: var(--text); font-size: 16px; font-weight: 600; }
+.ig-pay__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.ig-pay__title { margin: 0; color: var(--text); font-size: 16px; font-weight: 600; }
+.ig-pay__packs { display: flex; gap: 8px; }
+.ig-pay__pack { padding: 8px 18px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.ig-pay__pack:has(:focus-visible) { outline: 2px solid var(--violet-bright); outline-offset: 2px; }
+.ig-pay__pack:has(:disabled) { cursor: progress; }
+.ig-pay__lines { display: grid; gap: 8px; margin: 16px 0 0; font-size: 14px; }
+.ig-pay__lines > div { display: flex; justify-content: space-between; gap: 16px; }
+.ig-pay__lines dt { color: var(--muted); }
+.ig-pay__lines dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.ig-pay__lines .ig-pay__total { padding-top: 10px; border-top: 1px solid rgba(200, 170, 255, .16); font-size: 16px; font-weight: 600; }
+.ig-pay__lines .ig-pay__total dt { color: var(--text); }
+.ig-pay__note, .ig-pay__notice { margin: 14px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.ig-pay__notice { padding: 12px 14px; border: 1px solid rgba(200, 170, 255, .22); border-radius: 10px; background: rgba(10, 7, 18, .6); color: #d9ccff; }
+.ig-pay__note .link-quiet { font-size: 13px; }
+.ig .ig-build__bar .btn-enter.ig-create { grid-column: 1 / -1; justify-self: start; min-width: 260px; margin-top: 4px; padding-left: 28px; padding-right: 28px; letter-spacing: .03em; }
+.ig-next { margin: 0; color: var(--muted); font-size: 14px; text-align: center; }
+
+/* platform guides */
+.ig-guide__title { margin: 0 0 22px; color: var(--text); font-size: 20px; font-weight: 600; }
+.ig-guide { display: grid; gap: 26px; margin: 0; padding: 0; list-style: none; }
+.ig-guide__step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 14px; }
+.ig-guide__body { min-width: 0; }
+.ig-guide__step-title { margin: 3px 0 4px; color: var(--text); font-size: 16px; font-weight: 600; }
+.ig-guide__text { max-width: 72ch; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.ig-guide__text + .ig-code { margin-top: 12px; }
+.ig-guide + .ig-note { margin-top: 24px; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, .06); }
+.ig-preview { display: grid; gap: 16px; }
+.ig-preview__text { max-width: 72ch; margin: 0; color: #c4c1cf; font-size: 14px; line-height: 1.6; text-shadow: 0 0 10px #000; }
+.ig-preview .rt-tag { margin-right: 6px; }
+.ig-cta { display: grid; justify-items: center; gap: 8px; margin-top: 20px; padding: 32px 20px; text-align: center; }
+.ig-cta__title { margin: 0; color: var(--text); font-size: 20px; font-weight: 600; }
+.ig-cta__text { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+a.btn-enter.ig-cta__btn { padding-left: 28px; padding-right: 28px; text-decoration: none; letter-spacing: .03em; }
+
+@media (max-width: 640px) {
+  .ig-form.ig-build__bar { grid-template-columns: minmax(0, 1fr); }
+  .ig .ig-build__bar .btn-enter.ig-create { width: 100%; min-width: 0; padding-left: 14px; padding-right: 14px; }
+  .ig-pay { padding: 16px 14px; }
+  .ig-guide__step { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }

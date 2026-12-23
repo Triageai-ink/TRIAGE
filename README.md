@@ -20,8 +20,10 @@ npm run dev
 | --- | --- |
 | `/` | Landing: logo intro → welcome (ENTER) → main screen. The intro plays once per browser session; `/#welcome` and `/#main` link straight to a screen. |
 | `/leaderboard` | *Off by default, see [Launch switches](#launch-switches).* Crypto Trap Leaderboard. Filters, search, sort and the open model live in the URL (`?category=&q=&sort=&dir=&model=`), so any view can be shared. |
-| `/playground` | Smart Router Playground: starter prompts, policy / $TRIAGE discount / failover controls, routing-decision inspector and streamed response. Runs are simulated by default (10 per session); running anything needs a [signed-in wallet](#wallet-sign-in). **Run Live Prompt** sends the prompt to a real model, with an optional key of your own; `?model=<id>` from the leaderboard shows a comparison banner. |
-| `/integrations` | Integrations Hub, tabs synced to `?tab=api\|mcp\|x402`: a three-step builder that ranks live models for a job and saves up to 10 of them behind one API key (open to explore, saving needs a [signed-in wallet](#wallet-sign-in)), the saved keys, and an OpenAI-compatible quickstart (TypeScript, Python, cURL); MCP config builder for Cursor, Claude Desktop or a custom agent; and an x402 handshake inspector (USDC on Base or $TRIAGE). MCP and payment traces are still simulated. |
+| `/router` | Smart Router: a three-step builder that ranks live models for a job and saves up to 10 of them behind one API key, with an automatic cost summary and [USDC checkout](#payments) for paid models, plus the saved keys. Open to explore; saving needs a [signed-in wallet](#wallet-sign-in). |
+| `/integrations` | Copy-paste setup guides, tabs synced to `?tab=`: Cursor and AI editors, Python, TypeScript, Telegram and trading bots, cURL, and a preview of the MCP config builder and x402 inspector. MCP and x402 traces are still simulated. |
+| `/docs` | How Triage works, API reference, security, payments and fees, and legal. The legal text is a draft; have a lawyer review it. |
+| `/playground` | Redirects to `/router`. The old playground code is still in `src/components/router/`, but no page links to it. |
 | `/token` | *Off by default, see [Launch switches](#launch-switches).* $TRIAGE token page: wallet status and discount tier (25% Starter, 30% Builder, 35% Scale), a savings calculator that works without a wallet, and a scam-test submission form with a Submissions & Rewards table and simulated claims. Balances, thresholds, submissions and claims are sandbox data. |
 
 ## Launch switches
@@ -37,7 +39,7 @@ The API routes behind them (`/api/v1/leaderboard`, `/api/v1/token/tier`, `/api/v
 
 ## Wallet sign-in
 
-Every page can be browsed freely. Running prompts in the playground and managing API keys need a signed-in wallet: connect one, then sign a free message. No gas, no third-party keys.
+Every page can be browsed freely. Paying and managing API keys need a signed-in wallet: connect one, then sign a free message. No gas, no third-party keys.
 
 | Route | What it does |
 | --- | --- |
@@ -46,7 +48,7 @@ Every page can be browsed freely. Running prompts in the playground and managing
 | `GET /api/v1/auth/session` | `{ authenticated, address }` |
 | `POST /api/v1/auth/logout` | Clears the cookie. |
 
-- `/api/v1/keys`, `/api/v1/router/simulate` and `/api/v1/router/execute` answer 401 `wallet_required` without a session (`requireWallet` in `src/server/auth.ts`). `/api/v1/chat/completions` takes API keys, not cookies.
+- `/api/v1/keys`, `/api/v1/payments/record`, `/api/v1/router/simulate` and `/api/v1/router/execute` answer 401 `wallet_required` without a session (`requireWallet` in `src/server/auth.ts`). `/api/v1/chat/completions` takes API keys, not cookies.
 - Sessions are signed with `AUTH_SESSION_SECRET`, or `SUPABASE_SERVICE_ROLE_KEY` if that's blank. With neither, a public default is used, which is only fit for local development.
 - Only ordinary wallet accounts can sign in. Smart-contract wallets (ERC-1271) would need an RPC call to check.
 - Nonces are single-use across server instances only with Redis set up (see [Limits](#limits)).
@@ -70,7 +72,7 @@ Everything works without a key: live requests then get a sandbox reply. To turn 
 
 ### Triage API keys
 
-One `trg_sk_...` key, created on `/integrations`, works with any OpenAI SDK at `https://triage-two-eta.vercel.app/api/v1`.
+One `trg_sk_...` key, created on `/router`, works with any OpenAI SDK at `https://triage-two-eta.vercel.app/api/v1`.
 
 - **Model**: `triage/auto`, `auto` or none uses what is saved with the key. Any OpenRouter id runs exactly that model, with no backup.
 - **Auto Route** keys (`routingMode: "auto"`) pick from the whole catalogue using the key's saved job and priorities. If the server's OpenRouter credit runs out, a free model answers.
@@ -96,10 +98,20 @@ Keys and usage metadata are saved in Supabase (`triage_api_keys`, `triage_usage_
 1. Add an Upstash Redis store from Vercel's marketplace. It sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`, and the counts are then shared. Without it each server instance counts on its own in memory, so the real limits can be several times higher and restart from zero with each new instance.
 2. Set a credit limit on the key at OpenRouter as a backstop.
 
+## Payments
+
+A key with a paid model in its stack asks for model credits on `/router`: $5, $10 or $25, plus a 10% routing fee, paid in USDC on Base from the user's own wallet. Free-only stacks cost $0. The credits become the key's spend cap.
+
+- Set `NEXT_PUBLIC_TREASURY_WALLET` to turn checkout on, then redeploy. While it's blank, the page shows a notice and no payment can be sent.
+- `POST /api/v1/payments/record` (signed-in wallet) takes `{ apiKeyId, creditUsd, txHash }`. The server reads the transaction on Base and only saves it if that wallet sent exactly the right USDC to the treasury. Sending the same payment twice is safe; using one payment for two keys is refused.
+- If something fails after paying, the payment is kept in the browser and used on the next try, so nobody pays twice.
+- Payments are saved in `triage_payments`. Run `supabase/migrations/20261223180000_payments.sql` in Supabase's SQL editor: it creates the table if it's missing and adds the unique index that stops one payment being used twice.
+- **Checkout is enforced on the page, not by the API.** Someone calling `POST /api/v1/keys` directly can still make a key with paid models and use it up to its spend cap on your OpenRouter credit. `DAILY_LIVE_REQUEST_CAP` and your OpenRouter credit limit are the backstops.
+
 ## Layout
 
 - `src/app/globals.css`: the original design system (colours, Inter, nav, screens, ENTER button). Leave it as the source of truth.
-- `src/styles/pages.css`, `src/styles/leaderboard.css`, `src/styles/router.css`, `src/styles/integrations.css`, `src/styles/wallet.css`, `src/styles/token.css`, `src/styles/home.css`: additions for inner pages, built on the same tokens.
+- `src/styles/pages.css`, `src/styles/leaderboard.css`, `src/styles/router.css`, `src/styles/integrations.css`, `src/styles/wallet.css`, `src/styles/token.css`, `src/styles/home.css`, `src/styles/docs.css`: additions for inner pages, built on the same tokens.
 - `src/types/triage.ts`: shared types (`LeaderboardModel`, `ComplexityTier`, `RoutingPolicy`, `RouteDecision`, `X402Quote`, `ScamTestSubmission`, …).
 - `src/lib/mock-data.ts`: **sample data**. All scores, prices and latencies are placeholders; replace before launch.
 - `src/lib/leaderboard.ts`: ranking, sorting, URL params and formatting.
@@ -110,12 +122,14 @@ Keys and usage metadata are saved in Supabase (`triage_api_keys`, `triage_usage_
 - `src/lib/x402.ts`: **simulated** x402 flow on Base (`eip155:8453`): `X402Quote`, the base64 `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` payloads and the EIP-3009 typed data. The $TRIAGE token address and price are placeholders.
 - `src/lib/wallet.ts`: wagmi + viem config for Base (`eip155:8453`) and Ethereum. Browser wallets (MetaMask, Coinbase Wallet, Rabby…) are found via EIP-6963, with an injected fallback; no WalletConnect, so no projectId. Also wallet error messages for people.
 - `src/lib/demo-wallet.ts`: the **Demo Wallet** connector, a simulated public address for trying the token page without an extension. Only there while Phase 2 is on. No keys, no signing, so it can't sign in.
-- `src/components/home/`: the home main screen's $TRIAGE launch strip and the three integration cards. Flip `LAUNCH_STATUS` in `src/lib/token.ts` to `isLive: true` with the `contractAddress` at launch, and the strip switches to "Triage is Live" with a copyable address.
+- `src/components/home/`: the home main screen's three cards and, while Phase 2 is on, the $TRIAGE launch strip. Flip `LAUNCH_STATUS` in `src/lib/token.ts` to `isLive: true` with the `contractAddress` at launch, and the strip switches to "Triage is Live" with a copyable address.
 - `src/lib/token.ts`: **placeholder** $TRIAGE tiers, simulated balances, the savings calculator and the zod schema for scam-test submissions.
 - `src/components/wallet/`: app-wide wallet provider and signed-in session, the nav Connect Wallet button and its menu, and the connect-and-verify dialog.
 - `src/components/token/`: wallet status card, savings calculator, scam-test form and submissions table.
 - `src/lib/smart-router.ts`, `src/server/ranker.ts`, `src/server/key-stack.ts`: jobs, priorities and key-stack rules; ranking the live catalogue; checking a stack before it is saved.
-- `src/components/integrations/`: hub tabs, key builder, ranked models, saved keys, quickstart, MCP config, quote inspector, handshake trace, copy button and code block.
-- `src/components/router/`: playground header, comparison banner, composer, routing controls, decision inspector, streaming output, and the run/quota hooks.
+- `src/components/integrations/`: key builder, checkout summary, ranked models and saved keys (used on `/router`); platform guides, MCP config, quote inspector, handshake trace, copy button and code block (used on `/integrations`).
+- `src/lib/platforms.ts`: the setup guides. `src/lib/payments.ts`: packs, fee and payment rules. `src/lib/usdc-checkout.ts`: the browser side of checkout. `src/server/usdc.ts`: checking a payment on Base.
+- `src/lib/wallet-list.ts`, `src/components/wallet/wallet-logos.ts`: the wallets in the connect dialog, their install links and logos (from RainbowKit, MIT).
+- `src/components/router/`: the old playground, not linked from any page.
 - `src/components/SiteNav.tsx`, `PageShell.tsx`, `Landing.tsx`: shared nav, inner-page frame, landing page.
 - `public/assets/img/`: logo mark, wordmark, main background.

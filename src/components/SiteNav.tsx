@@ -9,9 +9,10 @@ import WalletButton from "./wallet/WalletButton";
 
 export const NAV_LINKS = [
   { href: "/", label: "Home" },
-  ...(LEADERBOARD_ENABLED ? [{ href: "/leaderboard", label: "Leaderboard" }] : []),
-  { href: "/playground", label: "Playground" },
+  { href: "/router", label: "Router" },
   { href: "/integrations", label: "Integrations" },
+  { href: "/docs", label: "Docs" },
+  ...(LEADERBOARD_ENABLED ? [{ href: "/leaderboard", label: "Leaderboard" }] : []),
   ...(PHASE2_TOKEN_ENABLED ? [{ href: "/token", label: "Token" }] : []),
 ];
 

@@ -2,6 +2,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { get } from "./helpers";
 
+/** Always on. `permanent: false` is HTTP 307. */
+const PLAYGROUND = { source: "/playground", destination: "/router", permanent: false };
+
 /** Loads the modules afresh, because the switches are read once on import. */
 async function load(value?: string) {
   vi.resetModules();
@@ -19,10 +22,11 @@ describe("launch switches", () => {
   it.each([undefined, "", "false"])("hides the leaderboard and token when set to %j", async (value) => {
     const { redirects, nav, testQuote } = await load(value);
     expect(redirects).toEqual([
+      PLAYGROUND,
       { source: "/leaderboard", destination: "/", permanent: false },
       { source: "/token", destination: "/", permanent: false },
     ]);
-    expect(nav).toEqual(["Home", "Playground", "Integrations"]);
+    expect(nav).toEqual(["Home", "Router", "Integrations", "Docs"]);
 
     const res = testQuote(get());
     const body = await res.json();
@@ -34,8 +38,8 @@ describe("launch switches", () => {
 
   it('brings both back when set to "true"', async () => {
     const { redirects, nav, testQuote } = await load("true");
-    expect(redirects).toEqual([]);
-    expect(nav).toEqual(["Home", "Leaderboard", "Playground", "Integrations", "Token"]);
+    expect(redirects).toEqual([PLAYGROUND]);
+    expect(nav).toEqual(["Home", "Router", "Integrations", "Docs", "Leaderboard", "Token"]);
 
     const res = testQuote(get("?asset=triage"));
     const body = await res.json();

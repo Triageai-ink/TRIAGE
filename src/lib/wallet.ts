@@ -54,23 +54,29 @@ export function shortAddress(address: string): string {
   return `${address.slice(0, 6)}...${address.slice(-4)}`;
 }
 
-/** Install links shown when no browser wallet is detected. */
-export const SUGGESTED_WALLETS = [
-  { name: "MetaMask", href: "https://metamask.io/download/", about: "The most widely used browser wallet." },
-  { name: "Rabby", href: "https://rabby.io/", about: "Shows what a transaction will do before you sign." },
-  { name: "Coinbase Wallet", href: "https://www.coinbase.com/wallet/downloads", about: "Self-custody wallet from Coinbase." },
-];
+/** Every error code in a wallet error and the errors it wraps. */
+export function walletErrorCodes(error: unknown): number[] {
+  const codes: number[] = [];
+  let e = error as { code?: unknown; cause?: unknown; data?: { originalError?: { code?: unknown } } } | undefined;
+  for (let i = 0; e && i < 6; i++) {
+    if (typeof e.code === "number") codes.push(e.code);
+    // MetaMask on phones hides the real code here
+    const inner = e.data?.originalError?.code;
+    if (typeof inner === "number") codes.push(inner);
+    e = e.cause as typeof e;
+  }
+  return codes;
+}
 
 /**
  * Turns wallet/RPC errors into one plain sentence. Raw RPC messages are
  * never shown.
  */
-export function walletErrorMessage(error: unknown, action: "connect" | "sign" | "switch"): string {
-  const codes: number[] = [];
+export function walletErrorMessage(error: unknown, action: "connect" | "sign" | "switch" | "pay"): string {
+  const codes = walletErrorCodes(error);
   const names: string[] = [];
-  let e = error as { code?: unknown; name?: unknown; cause?: unknown } | undefined;
+  let e = error as { name?: unknown; cause?: unknown } | undefined;
   for (let i = 0; e && i < 6; i++) {
-    if (typeof e.code === "number") codes.push(e.code);
     if (typeof e.name === "string") names.push(e.name);
     e = e.cause as typeof e;
   }
@@ -79,6 +85,7 @@ export function walletErrorMessage(error: unknown, action: "connect" | "sign" | 
       connect: "You cancelled the request in your wallet.",
       sign: "You cancelled the signature. Sign the message to finish connecting.",
       switch: "You cancelled the network switch in your wallet.",
+      pay: "You cancelled the payment in your wallet. Nothing was charged.",
     }[action];
   if (codes.includes(-32002) || names.includes("ResourceUnavailableRpcError"))
     return "Your wallet already has a request open. Open the extension to finish or cancel it.";
@@ -89,5 +96,6 @@ export function walletErrorMessage(error: unknown, action: "connect" | "sign" | 
     connect: "Couldn’t connect to your wallet. Please try again.",
     sign: "Your wallet couldn’t sign the message. Please try again.",
     switch: "Your wallet couldn’t switch to Base. Switch networks in the wallet, then try again.",
+    pay: "Your wallet couldn’t send the payment. Check that you have USDC and a little ETH for network fees on Base, then try again.",
   }[action];
 }

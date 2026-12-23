@@ -79,11 +79,11 @@ export default function McpTab() {
         <p className="ig-note">
           {auth === "api-key" ? (
             client === "claude-desktop" ? (
-              <>Replace <code className="ig-inline">YOUR_TRIAGE_API_KEY</code> with a key from the Unified API tab.</>
+              <>Replace <code className="ig-inline">YOUR_TRIAGE_API_KEY</code> with a key from the <Link className="link-quiet" href="/router">Router page</Link>.</>
             ) : (
               <>
-                Set <code className="ig-inline">TRIAGE_API_KEY</code> in your environment to a key from the
-                Unified API tab. The key never goes in the file itself.
+                Set <code className="ig-inline">TRIAGE_API_KEY</code> in your environment to a key from the{" "}
+                <Link className="link-quiet" href="/router">Router page</Link>. The key never goes in the file itself.
               </>
             )
           ) : (

@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { DEFAULT_SPEND_CAP, createKeySchema, type ApiKeyRecord } from "@/lib/integrations";
+import { useConnection } from "wagmi";
+import { DEFAULT_SPEND_CAP, MAX_ACTIVE_KEYS, createKeySchema, type ApiKeyRecord } from "@/lib/integrations";
+import { DEFAULT_CREDIT_PACK, formatDollars, paymentQuote, stackCost, treasuryWallet, type CreditPack, type StackCost } from "@/lib/payments";
 import {
   CUSTOM_PROMPT_MAX,
   EMPTY_STACK_MESSAGE,
@@ -11,12 +13,25 @@ import {
   type FilterId,
   type JobId,
   type KeyStack,
+  type RankedModel,
   type RecommendResponse,
   type RoutingMode,
 } from "@/lib/smart-router";
 import { ApiClientError, createKey, recommendModels, updateKeyStack } from "@/lib/api-client";
+import {
+  CheckoutError,
+  checkoutProvider,
+  pendingPayments,
+  recordWithRetry,
+  savePending,
+  sendUsdc,
+  waitForPayment,
+  type PendingPayment,
+} from "@/lib/usdc-checkout";
+import { walletErrorMessage } from "@/lib/wallet";
 import { useWallet } from "@/components/wallet/useWallet";
 import { useWalletDialog } from "@/components/wallet/WalletProvider";
+import CheckoutSummary from "./CheckoutSummary";
 import RankedModels from "./RankedModels";
 
 /** Waits for a pause in typing before ranking again. */
@@ -41,8 +56,26 @@ function serverErrors(err: unknown): FieldErrors {
   return out;
 }
 
+export function createLabel(p: { signedIn: boolean; cost: StackCost | null; checkout: boolean; paid: boolean; total: string }): string {
+  if (p.paid) return p.signedIn ? "Create Paid Key" : "Connect Wallet & Create Key";
+  if (p.checkout) return p.signedIn ? `Pay ${p.total} USDC & Create Key` : `Connect Wallet & Pay ${p.total} USDC`;
+  if (!p.signedIn) return "Connect Wallet & Create Key";
+  return p.cost === "free" ? "Create Free Unified Key" : "Create Unified Key";
+}
+
+/** What the button says while a key is being made. */
+type Stage = "pay" | "confirm" | "create";
+const STAGE_LABELS: Record<Stage, string> = {
+  pay: "Confirm in wallet…",
+  confirm: "Waiting for Base…",
+  create: "Creating key…",
+};
+
 interface KeyBuilderProps {
-  signedIn: boolean;
+  /** The signed-in wallet, or null. */
+  owner: string | null;
+  /** That wallet's keys, to catch a full list or a repeated name before it pays. */
+  keys: ApiKeyRecord[];
   /** The saved key being changed, or null to create one. */
   editing: ApiKeyRecord | null;
   onCreated: (key: ApiKeyRecord, secret: string) => void;
@@ -50,10 +83,12 @@ interface KeyBuilderProps {
   onCancel: () => void;
 }
 
-export default function KeyBuilder({ signedIn, editing, onCreated, onUpdated, onCancel }: KeyBuilderProps) {
+export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated, onCancel }: KeyBuilderProps) {
   const id = useId();
   const { openWallet } = useWalletDialog();
   const { connected, isDemo } = useWallet();
+  const { connector } = useConnection();
+  const signedIn = !!owner;
 
   const [job, setJob] = useState<JobId | null>(editing ? editing.job : "coding");
   /** The pill to go back to when the description is cleared. */
@@ -68,13 +103,19 @@ export default function KeyBuilder({ signedIn, editing, onCreated, onUpdated, on
   const [ranked, setRanked] = useState<{ busy: boolean; error: string | null }>({ busy: true, error: null });
   const [attempt, setAttempt] = useState(0);
   const [showAll, setShowAll] = useState(false);
-  /** Names of every model seen so far, for chosen ones that a new ranking leaves out. */
-  const [names, setNames] = useState<Record<string, string>>({});
+  /** Every model seen so far, for chosen ones that a new ranking leaves out. */
+  const [known, setKnown] = useState<Record<string, RankedModel>>({});
 
   const [name, setName] = useState("");
   const [cap, setCap] = useState(String(DEFAULT_SPEND_CAP));
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
+  const [stage, setStage] = useState<Stage>("create");
+  const [credit, setCredit] = useState<CreditPack>(DEFAULT_CREDIT_PACK);
+  /** Payments sent from this browser that aren't fully dealt with yet. */
+  const [payments, setPayments] = useState<PendingPayment[]>([]);
+  useEffect(() => setPayments(pendingPayments(owner)), [owner]);
+  const [recording, setRecording] = useState(false);
 
   const description = job === "custom" ? text.trim() : "";
   const typedDescription = useRef(description);
@@ -88,7 +129,7 @@ export default function KeyBuilder({ signedIn, editing, onCreated, onUpdated, on
         .then((r) => {
           if (abort.signal.aborted) return;
           setRanking(r);
-          setNames((n) => ({ ...n, ...Object.fromEntries(r.rankedModels.map((m) => [m.id, m.name])) }));
+          setKnown((k) => ({ ...k, ...Object.fromEntries(r.rankedModels.map((m) => [m.id, m])) }));
           setRanked({ busy: false, error: null });
         })
         .catch((e: unknown) => {
@@ -103,6 +144,14 @@ export default function KeyBuilder({ signedIn, editing, onCreated, onUpdated, on
 
   const smartPicks = ranking?.preselectedModelIds ?? [];
   const selected = chosen ?? smartPicks;
+  const treasury = treasuryWallet();
+  const cost = stackCost(mode === "auto" ? smartPicks : selected, known);
+  /** Sent, but its key hasn't been made: the next key uses it instead of paying again. */
+  const paid = payments.find((p) => !p.apiKeyId);
+  const unrecorded = payments.filter((p): p is Required<PendingPayment> => !!p.apiKeyId);
+  const checkout = !editing && (!!paid || (cost === "paid" && !!treasury));
+  const creditUsd = paid?.creditUsd ?? credit;
+  const total = formatDollars(paymentQuote(creditUsd).totalUsd);
   const clearFormError = () => setErrors((e) => (e.form ? { ...e, form: undefined } : e));
 
   const toggleModel = (modelId: string) => {
@@ -120,21 +169,69 @@ export default function KeyBuilder({ signedIn, editing, onCreated, onUpdated, on
     setJob(value.trim() ? "custom" : lastPill.current);
   };
 
+  const useFreeModels = () => {
+    setFilters((f) => (f.includes("free") ? f : [...f, "free"]));
+    setChosen(null);
+    clearFormError();
+  };
+
+  /** Pays if that's still needed. Returns the payment, or null after showing why there is none. */
+  const settle = async (wallet: string): Promise<PendingPayment | null> => {
+    const provider = await checkoutProvider(connector);
+    let payment = paid;
+    if (!payment) {
+      setStage("pay");
+      const txHash = await sendUsdc(provider, { from: wallet, treasury: treasury!, quote: paymentQuote(credit) });
+      payment = { txHash, creditUsd: credit };
+      setPayments(savePending(wallet, txHash, payment));
+    }
+    setStage("confirm");
+    const result = await waitForPayment(provider, payment.txHash);
+    if (result === "confirmed") return payment;
+    if (result === "failed") setPayments(savePending(wallet, payment.txHash, null));
+    setErrors({
+      form:
+        result === "failed"
+          ? "The payment failed on Base, so no USDC was sent. Try again."
+          : "Base hasn’t confirmed your payment yet. Your payment is saved here: try again in a minute and you won’t be charged twice.",
+    });
+    return null;
+  };
+
+  const record = async (wallet: string, payment: Required<PendingPayment>) => {
+    setRecording(true);
+    try {
+      await recordWithRetry(payment);
+      setPayments(savePending(wallet, payment.txHash, null));
+    } catch (err) {
+      console.warn("Couldn't save the payment.", err);
+    } finally {
+      setRecording(false);
+    }
+  };
+
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (saving) return;
-    if (!signedIn) {
+    if (!owner) {
       openWallet();
       return;
     }
     const next: FieldErrors = {};
-    const parsed = createKeySchema.safeParse({ name, spendCapUsd: cap });
+    const parsed = createKeySchema.safeParse({ name, spendCapUsd: checkout ? String(creditUsd) : cap });
     if (!editing && !parsed.success) {
       for (const issue of parsed.error.issues) next[issue.path[0] as "name" | "spendCapUsd"] ??= issue.message;
     }
+    /** Whether what is saved, or its price, depends on the ranking now on screen. */
+    const usesPicks = mode === "preselected" ? !chosen : !editing;
     if (mode === "preselected" && !selected.length) next.form = EMPTY_STACK_MESSAGE;
     // Saving now would keep the picks for the previous job or filters.
-    else if (mode === "preselected" && !chosen && (ranked.busy || ranked.error)) next.form = "The model list is still loading. Try again in a moment.";
+    else if (usesPicks && (ranked.busy || ranked.error)) next.form = "The model list is still loading. Try again in a moment.";
+    else if (usesPicks && !smartPicks.length) next.form = "No model fits all of that. Try removing a priority.";
+    // Checked here so nobody pays for a key that then can't be made
+    const active = keys.filter((k) => !k.revoked);
+    if (!editing && active.length >= MAX_ACTIVE_KEYS) next.form ??= `You can have up to ${MAX_ACTIVE_KEYS} active keys. Revoke one to create another.`;
+    if (!editing && active.some((k) => k.name.toLowerCase() === name.trim().toLowerCase())) next.name ??= "You already have an active key with this name.";
     setErrors(next);
     if (Object.keys(next).length) return;
 
@@ -151,12 +248,22 @@ export default function KeyBuilder({ signedIn, editing, onCreated, onUpdated, on
         onUpdated(await updateKeyStack(editing.id, stack));
         return;
       }
+      const payment = checkout ? await settle(owner) : null;
+      if (checkout && !payment) return;
+      setStage("create");
       const created = await createKey({ ...parsed.data!, ...stack });
       onCreated(created.key, created.secret);
       setName("");
       setCap(String(DEFAULT_SPEND_CAP));
+      if (payment) {
+        const made = { ...payment, apiKeyId: created.key.id };
+        setPayments(savePending(owner, payment.txHash, made));
+        void record(owner, made);
+      }
     } catch (err) {
-      setErrors(serverErrors(err));
+      if (err instanceof ApiClientError) setErrors(serverErrors(err));
+      else if (err instanceof CheckoutError) setErrors({ form: err.message });
+      else setErrors({ form: checkout ? walletErrorMessage(err, paid ? "switch" : "pay") : String(err) });
     } finally {
       setSaving(false);
     }
@@ -277,8 +384,8 @@ export default function KeyBuilder({ signedIn, editing, onCreated, onUpdated, on
               <ul className="ig-picked__list" aria-label="Your stack">
                 {selected.map((m) => (
                   <li key={m} className="ig-picked__chip">
-                    {names[m] ?? m}
-                    <button type="button" onClick={() => toggleModel(m)} aria-label={`Remove ${names[m] ?? m}`}>
+                    {known[m]?.name ?? m}
+                    <button type="button" onClick={() => toggleModel(m)} aria-label={`Remove ${known[m]?.name ?? m}`}>
                       ×
                     </button>
                   </li>
@@ -358,41 +465,62 @@ export default function KeyBuilder({ signedIn, editing, onCreated, onUpdated, on
               />
               {fieldError("name")}
             </div>
-            <div className="ig-form__field">
-              <label htmlFor={`${id}-cap`} className="ig-label">
-                Spend cap (USD, total)
-              </label>
-              <div className="ig-money">
-                <span aria-hidden="true">$</span>
-                <input
-                  id={`${id}-cap`}
-                  className="ig-input"
-                  value={cap}
-                  inputMode="decimal"
-                  placeholder={String(DEFAULT_SPEND_CAP)}
-                  autoComplete="off"
-                  aria-invalid={!!errors.spendCapUsd}
-                  aria-describedby={errors.spendCapUsd ? `${id}-spendCapUsd-err` : undefined}
-                  onChange={(e) => {
-                    setCap(e.target.value);
-                    if (errors.spendCapUsd) setErrors((x) => ({ ...x, spendCapUsd: undefined }));
-                  }}
-                />
+            {!checkout && (
+              <div className="ig-form__field">
+                <label htmlFor={`${id}-cap`} className="ig-label">
+                  Spend cap (USD, total)
+                </label>
+                <div className="ig-money">
+                  <span aria-hidden="true">$</span>
+                  <input
+                    id={`${id}-cap`}
+                    className="ig-input"
+                    value={cap}
+                    inputMode="decimal"
+                    placeholder={String(DEFAULT_SPEND_CAP)}
+                    autoComplete="off"
+                    aria-invalid={!!errors.spendCapUsd}
+                    aria-describedby={errors.spendCapUsd ? `${id}-spendCapUsd-err` : undefined}
+                    onChange={(e) => {
+                      setCap(e.target.value);
+                      if (errors.spendCapUsd) setErrors((x) => ({ ...x, spendCapUsd: undefined }));
+                    }}
+                  />
+                </div>
+                {fieldError("spendCapUsd")}
               </div>
-              {fieldError("spendCapUsd")}
-            </div>
+            )}
+            {(cost || paid) && (
+              <CheckoutSummary
+                cost={cost ?? "paid"}
+                credit={creditUsd}
+                onCredit={setCredit}
+                canPay={!!treasury}
+                paidTx={paid?.txHash}
+                disabled={saving}
+                onUseFree={useFreeModels}
+              />
+            )}
             <button type="submit" className="btn-enter ig-create" disabled={saving}>
-              {saving ? "Creating…" : "Create Unified Key"}
+              {saving ? STAGE_LABELS[stage] : createLabel({ signedIn, cost, checkout, paid: !!paid, total })}
             </button>
           </>
         )}
         {fieldError("form")}
         {!signedIn && (
           <p className="ig-build__hint">
-            You’ll {connected && !isDemo ? "verify" : "connect"} your wallet to save the key. It’s free: no gas and no transaction.
+            You’ll {connected && !isDemo ? "verify" : "connect"} your wallet to save the key. Signing in is free: no gas and no transaction.
           </p>
         )}
       </form>
+      {unrecorded.length > 0 && !recording && owner && (
+        <p className="ig-note" role="status">
+          Your payment went through and your key works, but we couldn’t save the receipt.{" "}
+          <button type="button" className="ig-link" onClick={() => unrecorded.forEach((p) => void record(owner, p))}>
+            Save it now
+          </button>
+        </p>
+      )}
     </section>
   );
 }

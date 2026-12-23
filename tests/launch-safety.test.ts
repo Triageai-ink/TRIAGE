@@ -125,7 +125,7 @@ describe("rate limits", () => {
   it("covers every API route and no page", () => {
     const covers = (url: string) => proxyMatches({ config, nextConfig: {}, url });
     for (const url of [EXECUTE, "/api/v1/health", "/api/v1/keys/abc"]) expect(covers(url)).toBe(true);
-    for (const url of ["/", "/leaderboard", "/playground", "/integrations", "/token"]) expect(covers(url)).toBe(false);
+    for (const url of ["/", "/leaderboard", "/playground", "/router", "/integrations", "/docs", "/token"]) expect(covers(url)).toBe(false);
   });
 
   it("shares counts through Redis, and uses memory if Redis is down", async () => {

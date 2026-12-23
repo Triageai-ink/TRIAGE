@@ -8,6 +8,7 @@ import "@/styles/integrations.css";
 import "@/styles/wallet.css";
 import "@/styles/token.css";
 import "@/styles/home.css";
+import "@/styles/docs.css";
 import WalletProvider from "@/components/wallet/WalletProvider";
 
 export const metadata: Metadata = {

@@ -170,7 +170,7 @@ function failure(err: unknown, own: boolean, { auto, stack }: GatewayRoute) {
     case "no_credit":
       return own
         ? openAiError(402, "byok_no_credit", "Your OpenRouter account is out of credit.")
-        : openAiError(502, "provider_no_credit", stack ? "The server is out of credit for the models saved with this key. Add a free model to it on the Integrations page, or send your own OpenRouter key in the X-OpenRouter-Key header." : `The server is out of credit for this model. Try "${ROUTER_MODEL}", or send your own OpenRouter key in the X-OpenRouter-Key header.`);
+        : openAiError(502, "provider_no_credit", stack ? "The server is out of credit for the models saved with this key. Add a free model to it on the Router page, or send your own OpenRouter key in the X-OpenRouter-Key header." : `The server is out of credit for this model. Try "${ROUTER_MODEL}", or send your own OpenRouter key in the X-OpenRouter-Key header.`);
     case "rate_limited":
       return openAiError(429, "provider_rate_limited", "The model is busy or its rate limit was reached. Try again in a minute.");
     case "timeout":
@@ -196,7 +196,7 @@ async function authenticate(req: Request): Promise<{ key: ApiKeyRecord } | { res
   const invalid = (message: string) => ({ response: openAiError(401, "invalid_api_key", message) });
   const token = req.headers.get("authorization")?.match(/^Bearer\s+(\S+)\s*$/i)?.[1];
   if (!token) return invalid("Send your Triage API key in the header: Authorization: Bearer trg_sk_...");
-  if (!API_KEY_RE.test(token)) return invalid("That isn't a valid Triage API key. Create one on the Integrations page.");
+  if (!API_KEY_RE.test(token)) return invalid("That isn't a valid Triage API key. Create one on the Router page.");
 
   let key: ApiKeyRecord | null;
   try {
@@ -205,10 +205,10 @@ async function authenticate(req: Request): Promise<{ key: ApiKeyRecord } | { res
     console.error(err instanceof Error ? err.message : "API key lookup failed");
     return { response: storageDown() };
   }
-  if (!key) return invalid("That isn't a valid Triage API key. Create one on the Integrations page.");
-  if (key.revoked) return invalid("This Triage API key was revoked. Create a new one on the Integrations page.");
+  if (!key) return invalid("That isn't a valid Triage API key. Create one on the Router page.");
+  if (key.revoked) return invalid("This Triage API key was revoked. Create a new one on the Router page.");
   if (key.spentUsd >= key.spendCapUsd) {
-    return { response: openAiError(402, "spend_cap_reached", "This Triage API key has reached its spend cap. Create a new key on the Integrations page.") };
+    return { response: openAiError(402, "spend_cap_reached", "This Triage API key has reached its spend cap. Create a new key on the Router page.") };
   }
   return { key };
 }

@@ -14,7 +14,26 @@
 }
 input, select, textarea { font: inherit; }
 
-/* nav: current page, solid variant for scrolling pages, five links on phones */
+/* Side gutters on every page: 16px on phones, 24px from 640px, then the original
+   4vw. Never less than the phone's own safe area (notch in landscape). */
+.nav, .content {
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+}
+.content { overflow-x: clip; } /* nothing wide can slide the page sideways */
+@media (min-width: 640px) {
+  .nav, .content {
+    padding-left: max(clamp(24px, 4vw, 56px), env(safe-area-inset-left));
+    padding-right: max(clamp(24px, 4vw, 56px), env(safe-area-inset-right));
+  }
+}
+@media (max-width: 639px) {
+  /* iOS zooms in on fields under 16px and stays zoomed, cutting off the left edge */
+  .page :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { font-size: 16px; }
+}
+.welcome__tagline { max-width: 100%; padding: 0 24px; text-wrap: balance; }
+
+/* nav: current page, solid variant for scrolling pages, one row of links on phones */
 .nav__links a { position: relative; }
 .nav__links a[aria-current="page"] { color: var(--text); }
 .nav__links a[aria-current="page"]::after {
@@ -144,12 +163,12 @@ input, select, textarea { font: inherit; }
   pointer-events: none;
 }
 
-/* phones: fit all five links on one row */
+/* phones: fit every link on one row */
 @media (max-width: 600px) {
   .nav__links { gap: 12px; justify-content: space-between; }
   .nav__links a { letter-spacing: .02em; }
 }
-@media (max-width: 380px) {
+@media (max-width: 420px) {
   .nav__links { gap: 8px; }
   .nav__links a { font-size: 12px; }
 }
@@ -207,6 +226,11 @@ input, select, textarea { font: inherit; }
   .nav__links { align-items: center; }
   .nav-soon { margin: 0; }
 }
-@media (max-width: 380px) {
+@media (max-width: 420px) {
   .nav-soon { gap: 6px; padding: 4px 9px; font-size: 12px; }
+}
+@media (max-width: 350px) {
+  .nav__links { gap: 6px; }
+  .nav__links a { font-size: 11.5px; letter-spacing: 0; }
+  .nav-soon { gap: 5px; padding: 4px 7px; font-size: 11px; letter-spacing: 0; }
 }
