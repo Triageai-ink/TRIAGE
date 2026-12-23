@@ -6,33 +6,52 @@
  */
 import type { ComplexityTierId } from "@/types/triage";
 import { ROUTER_MODEL } from "@/lib/integrations";
+import type { KeyStack } from "@/lib/smart-router";
 import { frontierBaseline, newRequestId, simulateRoute } from "@/lib/router-sim";
 import { countHostedRequest } from "@/server/daily-cap";
-import { MAX_ATTEMPTS, TOTAL_TIMEOUT_MS, routerPicks, tryTargets, type Target } from "@/server/live-router";
+import { ATTEMPT_TIMEOUT_MS, MAX_ATTEMPTS, TOTAL_TIMEOUT_MS, routerPicks, tryTargets, type Target } from "@/server/live-router";
 import { getCatalogue, MODEL_NAMES } from "@/server/models";
+import { autoPicks, orderStack, type RequestNeeds } from "@/server/ranker";
 import { callOpenRouterChat, MAX_OUTPUT_TOKENS, ProviderError, type CompletionAnswer } from "@/server/providers";
 
 export const isAutoModel = (model: string) => model === ROUTER_MODEL || model === "auto";
 
 export interface GatewayRoute {
+  /** True when Triage chose the model from the whole catalogue. */
   auto: boolean;
+  /** True when it may only use the models saved with the key. */
+  stack: boolean;
   tier: ComplexityTierId;
   /** Models to try, best first. A model asked for by name is never swapped for another. */
   targets: Target[];
 }
 
-/** `prompt` is the latest user message, which is what the classifier reads. */
-export function planRoute(model: string, prompt: string, policyId: string): GatewayRoute {
+/** Pictures, songs and clips take longer than text. Leaves time for one backup. */
+const MEDIA_TIMEOUT_MS = 75_000;
+
+const asTarget = (id: string): Target => ({ id, apiName: id });
+
+/**
+ * `needs.prompt` is the latest user message, which is what the classifier reads.
+ * A model asked for by name always wins. Otherwise the key's own stack decides:
+ * its chosen models, or the best ones for its job and filters. Keys saved
+ * without either use the prompt-by-prompt router and `policyId`.
+ */
+export async function planRoute(model: string, needs: Omit<RequestNeeds, "tier">, policyId: string, key: KeyStack): Promise<GatewayRoute> {
   const decision = simulateRoute(
-    { prompt, policyId, payWithTriage: false, simulateFailover: false },
+    { prompt: needs.prompt, policyId, payWithTriage: false, simulateFailover: false },
     { requestId: newRequestId(), decidedAt: new Date().toISOString() },
   );
-  const auto = isAutoModel(model);
-  return {
-    auto,
-    tier: decision.tier,
-    targets: auto ? routerPicks(decision, "openrouter").slice(0, MAX_ATTEMPTS) : [{ id: model, apiName: model }],
-  };
+  const { tier } = decision;
+  if (!isAutoModel(model)) return { auto: false, stack: false, tier, targets: [asTarget(model)] };
+
+  if (key.routingMode === "preselected" && key.selectedModels.length) {
+    const ids = orderStack(await getCatalogue(), key.selectedModels, key, { ...needs, tier });
+    return { auto: false, stack: true, tier, targets: ids.map(asTarget) };
+  }
+  const picks = key.job || key.filters.length ? autoPicks(await getCatalogue(), key, { ...needs, tier }).map(asTarget) : [];
+  const targets = picks.length ? picks : routerPicks(decision, "openrouter");
+  return { auto: true, stack: false, tier, targets: targets.slice(0, MAX_ATTEMPTS) };
 }
 
 export interface GatewayResult {
@@ -66,7 +85,28 @@ export async function runGateway(run: GatewayRun): Promise<GatewayResult> {
 
   // The server's key pays for a limited answer; users decide for their own key.
   const maxTokens = byokKey ? run.maxTokens : Math.min(run.maxTokens ?? MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS);
-  const body = { ...run.body, ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }) };
+  const { traits } = await getCatalogue();
+  const traitsOf = (t: Target) => traits.get(t.apiName) ?? traits.get(t.apiName.split(":")[0]);
+  const makes = (t: Target) => traitsOf(t)?.output.filter((o) => o !== "text") ?? [];
+
+  /** The request as this model needs it: an image or audio model must be asked for its kind of answer. */
+  const bodyFor = (t: Target) => {
+    const { modalities, audio, image_config, ...body } = run.body;
+    // A song has one price, and a cap on tokens would only cut it short.
+    const cap = traitsOf(t)?.perRequest ? run.maxTokens : maxTokens;
+    const out = { ...body, model: t.apiName, ...(cap === undefined ? {} : { max_tokens: cap }) };
+    const media = makes(t);
+    // A text model takes over: settings for pictures and sound would make it refuse.
+    if (traitsOf(t) && !media.length) return out;
+    // "video" isn't an option here; those models return clips without being asked.
+    const kinds = media.filter((m) => m === "image" || m === "audio");
+    return {
+      ...out,
+      ...(modalities ? { modalities } : kinds.length ? { modalities: ["text", ...kinds] } : {}),
+      ...(audio ? { audio } : media.includes("audio") && t.apiName.startsWith("openai/") ? { audio: { voice: "alloy", format: "pcm16" } } : {}),
+      ...(image_config ? { image_config } : {}),
+    };
+  };
   // If the caller hangs up, a hosted request still finishes, so that its cost is counted.
   const signal = byokKey ? run.signal : new AbortController().signal;
 
@@ -76,9 +116,10 @@ export async function runGateway(run: GatewayRun): Promise<GatewayResult> {
       ownKey: !!byokKey,
       freeFallback: route.auto && !byokKey,
       signal,
-      attemptTimeoutMs: route.auto ? undefined : TOTAL_TIMEOUT_MS,
+      skipUnaffordable: route.stack,
+      attemptTimeoutMs: (t) => (route.targets.length === 1 && !route.auto ? TOTAL_TIMEOUT_MS : makes(t).length ? MEDIA_TIMEOUT_MS : ATTEMPT_TIMEOUT_MS),
     },
-    (t, timeoutMs) => callOpenRouterChat(key, { ...body, model: t.apiName }, signal, timeoutMs),
+    (t, timeoutMs) => callOpenRouterChat(key, bodyFor(t), signal, timeoutMs),
   );
 
   const promptTokens = answer.usage?.prompt_tokens ?? Math.ceil(run.inputChars / 4);
@@ -89,11 +130,11 @@ export async function runGateway(run: GatewayRun): Promise<GatewayResult> {
 }
 
 async function price(target: Target, input: number, output: number, charged: number | null | undefined) {
-  const { models } = await getCatalogue();
+  const { models, traits } = await getCatalogue();
   const listed = (id: string): number | null => {
-    const p = models.find((m) => m.id === id || m.id === id.split(":")[0])?.pricing;
-    if (p && p.inputPer1M !== null && p.outputPer1M !== null) return (input * p.inputPer1M + output * p.outputPer1M) / 1e6;
-    return null;
+    const m = models.find((m) => m.id === id) ?? models.find((m) => m.id === id.split(":")[0]);
+    if (!m || m.pricing.inputPer1M === null || m.pricing.outputPer1M === null) return null;
+    return (input * m.pricing.inputPer1M + output * m.pricing.outputPer1M) / 1e6 + (traits.get(m.id)?.perRequest ?? 0);
   };
   const baseline =
     listed(MODEL_NAMES[frontierBaseline.id].openRouter) ?? ((input + output) * frontierBaseline.costPer1MTokens) / 1e6;

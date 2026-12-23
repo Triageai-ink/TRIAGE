@@ -153,8 +153,10 @@ interface TryOptions {
   ownKey: boolean;
   /** Switch to free models if the key is out of credit. Never for a user's own key: they need to know. */
   freeFallback: boolean;
+  /** Out of credit for one model? Try the next one anyway: a cheaper or free one may still answer. */
+  skipUnaffordable?: boolean;
   signal: AbortSignal;
-  attemptTimeoutMs?: number;
+  attemptTimeoutMs?: (target: Target) => number;
 }
 
 interface TryResult<T> {
@@ -171,7 +173,7 @@ interface TryResult<T> {
 /** Calls each model until one answers. Throws the last ProviderError if none does. */
 export async function tryTargets<T>(
   targets: Target[],
-  { ownKey, freeFallback, signal, attemptTimeoutMs = ATTEMPT_TIMEOUT_MS }: TryOptions,
+  { ownKey, freeFallback, skipUnaffordable, signal, attemptTimeoutMs = () => ATTEMPT_TIMEOUT_MS }: TryOptions,
   call: (target: Target, timeoutMs: number) => Promise<T>,
 ): Promise<TryResult<T>> {
   const deadline = Date.now() + TOTAL_TIMEOUT_MS;
@@ -184,7 +186,7 @@ export async function tryTargets<T>(
     const timeLeft = deadline - Date.now();
     if (timeLeft <= 0) break;
     try {
-      const result = await call(target, Math.min(attemptTimeoutMs, timeLeft));
+      const result = await call(target, Math.min(attemptTimeoutMs(target), timeLeft));
       return {
         result,
         target,
@@ -199,7 +201,7 @@ export async function tryTargets<T>(
       if (!ownKey) console.warn(`Live model failed: ${target.apiName} (${err.kind}${err.status ? `, HTTP ${err.status}` : ""})`);
       // Nobody is waiting after an abort, and another model won't fix a rejected key.
       if (signal.aborted || err.kind === "bad_key") break;
-      if (err.kind === "no_credit") {
+      if (err.kind === "no_credit" && !skipUnaffordable) {
         if (!freeFallback || onFreeModels) break;
         onFreeModels = true;
         targets = await freeTargets(targets.slice(0, i + 1));

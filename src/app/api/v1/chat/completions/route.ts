@@ -2,11 +2,13 @@
  * POST /api/v1/chat/completions: the OpenAI-compatible gateway.
  *
  * Auth: "Authorization: Bearer trg_sk_…", a key from /api/v1/keys.
- * Model: "triage/auto", "auto" or none lets the Smart AI Router choose; any
- * OpenRouter id, e.g. "openai/gpt-4o-mini", runs exactly that model.
+ * Model: "triage/auto", "auto" or none uses the stack saved with the key: only
+ * its chosen models ("preselected"), or the best ones for its job and filters
+ * ("auto"). Any OpenRouter id, e.g. "openai/gpt-4o-mini", runs exactly that model.
  *
  * Optional headers:
- *   X-Triage-Policy    lowest-cost | balanced | max-security (auto only)
+ *   X-Triage-Policy    lowest-cost | balanced | max-security. Only for keys saved
+ *                      without a job, filters or chosen models
  *   X-OpenRouter-Key   run on the user's own OpenRouter key. It is never stored
  *                      or logged, no usage log is written, and the request
  *                      costs the Triage key nothing.
@@ -21,7 +23,7 @@ import { API_KEY_RE, ROUTER_MODEL, type ApiKeyRecord, type PolicyHeaderValue } f
 import { countInMemory, countShared, type Count } from "@/server/counters";
 import { DailyCapError } from "@/server/daily-cap";
 import { db } from "@/server/db";
-import { isAutoModel, planRoute, runGateway, type GatewayResult } from "@/server/gateway";
+import { planRoute, runGateway, type GatewayResult, type GatewayRoute } from "@/server/gateway";
 import { CORS_HEADERS, openAiError } from "@/server/openai-errors";
 import { ProviderError, type CompletionAnswer } from "@/server/providers";
 import { findSecret, SECRET_MESSAGES } from "@/server/secret-shield";
@@ -78,6 +80,10 @@ const requestSchema = z.object({
   parallel_tool_calls: z.boolean().nullish(),
   response_format: z.looseObject({ type: z.string() }).nullish(),
   reasoning_effort: z.string().nullish(),
+  // For models that answer with pictures or sound. Asked for automatically if left out.
+  modalities: z.array(z.enum(["text", "image", "audio"])).nullish(),
+  audio: z.looseObject({}).nullish(),
+  image_config: z.looseObject({}).nullish(),
 });
 type Message = z.output<typeof message>;
 
@@ -145,7 +151,7 @@ function eventStream(body: ReturnType<typeof completion>, includeUsage: boolean)
 
 const storageDown = () => openAiError(503, "storage_unavailable", "API keys can't be checked right now. Try again in a minute.");
 
-function failure(err: unknown, own: boolean, auto: boolean) {
+function failure(err: unknown, own: boolean, { auto, stack }: GatewayRoute) {
   if (err instanceof DailyCapError) {
     const res =
       err.kind === "reached"
@@ -164,7 +170,7 @@ function failure(err: unknown, own: boolean, auto: boolean) {
     case "no_credit":
       return own
         ? openAiError(402, "byok_no_credit", "Your OpenRouter account is out of credit.")
-        : openAiError(502, "provider_no_credit", `The server is out of credit for this model. Try "${ROUTER_MODEL}", or send your own OpenRouter key in the X-OpenRouter-Key header.`);
+        : openAiError(502, "provider_no_credit", stack ? "The server is out of credit for the models saved with this key. Add a free model to it on the Integrations page, or send your own OpenRouter key in the X-OpenRouter-Key header." : `The server is out of credit for this model. Try "${ROUTER_MODEL}", or send your own OpenRouter key in the X-OpenRouter-Key header.`);
     case "rate_limited":
       return openAiError(429, "provider_rate_limited", "The model is busy or its rate limit was reached. Try again in a minute.");
     case "timeout":
@@ -172,7 +178,7 @@ function failure(err: unknown, own: boolean, auto: boolean) {
     case "no_answer":
       return openAiError(502, "provider_no_answer", "The model returned an empty answer. Try again.");
     case "unavailable":
-      if (err.status === 404 && !auto) {
+      if (err.status === 404 && !auto && !stack) {
         return openAiError(404, "model_not_found", "OpenRouter can't run that model. Use an id from GET /api/v1/models.", "model");
       }
       if (err.status === 400 || err.status === 413 || err.status === 422) {
@@ -266,7 +272,13 @@ async function handle(req: Request, key: ApiKeyRecord): Promise<NextResponse> {
   }
 
   const lastUser = messages.findLast((m) => m.role === "user") ?? messages[messages.length - 1];
-  const route = planRoute(model, messageText(lastUser), POLICIES[policy as PolicyHeaderValue]);
+  const needs = {
+    prompt: messageText(lastUser),
+    tools: !!options.tools?.length,
+    images: messages.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === "image_url")),
+    tokens: Math.ceil(inputChars / 4),
+  };
+  const route = await planRoute(model, needs, POLICIES[policy as PolicyHeaderValue], key);
 
   const save = (status: "success" | "error", result?: GatewayResult) => {
     // On the user's own key, the cost is theirs and nothing about the request is logged.
@@ -301,7 +313,7 @@ async function handle(req: Request, key: ApiKeyRecord): Promise<NextResponse> {
     });
   } catch (err) {
     await save("error");
-    return failure(err, !!byokKey, isAutoModel(model));
+    return failure(err, !!byokKey, route);
   }
   await save("success", result);
 

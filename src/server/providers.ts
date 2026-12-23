@@ -104,6 +104,7 @@ async function send(
   provider: ByokProvider,
   signal: AbortSignal,
   timeoutMs: number,
+  read: (res: Response) => Promise<unknown> = (res) => res.json(),
 ): Promise<{ data: unknown; status: number }> {
   const timeout = AbortSignal.timeout(timeoutMs);
 
@@ -119,7 +120,7 @@ async function send(
       redirect: "error",
       signal: AbortSignal.any([signal, timeout]),
     });
-    data = await res.json().catch((err) => {
+    data = await read(res).catch((err) => {
       if (timeout.aborted || signal.aborted) throw err;
       return null;
     });
@@ -189,6 +190,50 @@ const completionAnswer = z.object({
 });
 export type CompletionAnswer = z.output<typeof completionAnswer>;
 
+const audioChunk = z.object({
+  model: z.string().optional(),
+  error: z.looseObject({}).optional(),
+  choices: z
+    .array(
+      z.object({
+        delta: z
+          .object({
+            content: z.string().nullish(),
+            audio: z.object({ data: z.string().optional(), transcript: z.string().optional() }).nullish(),
+          })
+          .nullish(),
+        finish_reason: z.string().nullish(),
+      }),
+    )
+    .optional(),
+  usage: z.unknown().optional(),
+});
+
+/** OpenRouter only sends sound as a stream. This puts it back together as one ordinary answer. */
+async function readAudioStream(res: Response): Promise<unknown> {
+  // Errors that happen before the stream starts are plain JSON.
+  if (!res.headers.get("content-type")?.includes("text/event-stream")) return res.json();
+  const sound: Buffer[] = [];
+  let [content, transcript, model, usage, finish_reason]: [string, string, string | undefined, unknown, string | undefined] = ["", "", undefined, undefined, undefined];
+  for (const line of (await res.text()).split("\n")) {
+    const data = line.startsWith("data:") ? line.slice(5).trim() : "";
+    if (!data || data === "[DONE]") continue;
+    const chunk = audioChunk.parse(JSON.parse(data));
+    if (chunk.error) return { error: chunk.error };
+    model ??= chunk.model;
+    usage = chunk.usage ?? usage;
+    const choice = chunk.choices?.[0];
+    finish_reason = choice?.finish_reason ?? finish_reason;
+    content += choice?.delta?.content ?? "";
+    transcript += choice?.delta?.audio?.transcript ?? "";
+    // Each piece is base64 of its own, so joining the text would corrupt the sound.
+    if (choice?.delta?.audio?.data) sound.push(Buffer.from(choice.delta.audio.data, "base64"));
+  }
+  if (!sound.length && !content) return null;
+  const audio = sound.length ? { audio: { data: Buffer.concat(sound).toString("base64"), transcript } } : {};
+  return { model, choices: [{ message: { role: "assistant", content: content || null, ...audio }, finish_reason }], usage };
+}
+
 /** Sends an OpenAI-format request body to OpenRouter. */
 export async function callOpenRouterChat(
   key: string,
@@ -196,8 +241,9 @@ export async function callOpenRouterChat(
   signal: AbortSignal,
   timeoutMs: number,
 ): Promise<CompletionAnswer> {
-  const request = { url: CHAT_URLS.openrouter, headers: { Authorization: `Bearer ${key}` }, body };
-  const { data, status } = await send(request, "openrouter", signal, timeoutMs);
+  const audio = Array.isArray(body.modalities) && body.modalities.includes("audio");
+  const request = { url: CHAT_URLS.openrouter, headers: { Authorization: `Bearer ${key}` }, body: audio ? { ...body, stream: true } : body };
+  const { data, status } = await send(request, "openrouter", signal, timeoutMs, audio ? readAudioStream : undefined);
   const answer = completionAnswer.safeParse(data);
   if (!answer.success) throw new ProviderError("no_answer", status);
   return answer.data;

@@ -17,26 +17,22 @@ import CodeBlock from "./CodeBlock";
 export default function QuickstartCode() {
   const id = useId();
   const [lang, setLang] = useState<QuickstartLang>("typescript");
-  const [withPolicy, setWithPolicy] = useState(true);
+  const [withPolicy, setWithPolicy] = useState(false);
   const [policy, setPolicy] = useState<PolicyHeaderValue>("balanced");
   const file = QUICKSTART_LANGS.find((l) => l.id === lang)!.file;
 
   return (
-    <section className="lb-panel rt-panel" aria-labelledby={`${id}-h`}>
-      <div className="rt-panel__head">
-        <h2 id={`${id}-h`} className="rt-panel__title">
-          Quickstart
-        </h2>
-        <span className="rt-panel__hint">
-          OpenAI-compatible · <code className="ig-inline">POST /api/v1/chat/completions</code>
-        </span>
-      </div>
+    <details className="lb-panel rt-panel ig-more">
+      <summary className="ig-more__summary">
+        <h2 className="ig-more__title">How to plug your key into an app</h2>
+        <span className="rt-panel__hint">TypeScript, Python and cURL</span>
+      </summary>
 
       <p className="ig-intro">
         Use one key in any app, bot or OpenAI SDK. In Cursor and other apps that let you set an OpenAI base
         URL, enter <code className="ig-inline">{API_BASE_URL}</code> and your{" "}
         <code className="ig-inline">trg_sk_...</code> key. Use the model{" "}
-        <code className="ig-inline">{ROUTER_MODEL}</code> to let Triage pick for each prompt, or any model id
+        <code className="ig-inline">{ROUTER_MODEL}</code> to use the models saved with your key, or any model id
         such as <code className="ig-inline">{EXAMPLE_MODEL}</code>.
       </p>
 
@@ -62,7 +58,7 @@ export default function QuickstartCode() {
           checked={withPolicy}
           onChange={setWithPolicy}
           label="X-Triage-Policy header"
-          description="Optional, for triage/auto only. Without it, requests use Balanced."
+          description="Only for keys made without a job or models. Other keys use the choices saved with them."
         />
         {withPolicy && (
           <div className="ig-policy__select">
@@ -92,6 +88,6 @@ export default function QuickstartCode() {
         header. Requests are billed to your OpenRouter account and no usage log is kept. Prompts and answers are
         never stored in any mode, and messages with a seed phrase or private key are blocked.
       </p>
-    </section>
+    </details>
   );
 }

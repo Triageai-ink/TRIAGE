@@ -10,6 +10,7 @@
  */
 import type { ScamTestSubmission } from "@/types/triage";
 import type { ApiKeyRecord } from "@/lib/integrations";
+import type { KeyStack } from "@/lib/smart-router";
 import { scamSubmissions } from "@/lib/mock-data";
 import type {
   ApiKeyStore,
@@ -45,7 +46,7 @@ class MemoryApiKeyStore implements ApiKeyStore {
 
   async create(wallet: string, { hash, ...key }: NewApiKey): Promise<ApiKeyRecord> {
     const record: ApiKeyRecord = {
-      ...key,
+      ...copy(key),
       id: crypto.randomUUID(),
       spentUsd: 0,
       requestCount: 0,
@@ -60,6 +61,13 @@ class MemoryApiKeyStore implements ApiKeyStore {
   async get(wallet: string, keyId: string): Promise<ApiKeyRecord | null> {
     const row = this.owned(wallet, keyId);
     return row ? copy(row.record) : null;
+  }
+
+  async updateStack(wallet: string, keyId: string, stack: KeyStack): Promise<ApiKeyRecord | null> {
+    const row = this.owned(wallet, keyId);
+    if (!row) return null;
+    Object.assign(row.record, copy(stack));
+    return copy(row.record);
   }
 
   async revoke(wallet: string, keyId: string): Promise<ApiKeyRecord | null> {

@@ -18,6 +18,7 @@ const CHAT_PATH = "/api/v1/chat/completions";
 const ROUTER_LIMITS: Record<string, { name: string; limit: number }> = {
   "/api/v1/router/execute": { name: "execute", limit: EXECUTE_LIMIT },
   "/api/v1/router/simulate": { name: "simulate", limit: DEFAULT_LIMIT },
+  "/api/v1/router/recommend": { name: "recommend", limit: DEFAULT_LIMIT },
   [CHAT_PATH]: { name: "chat", limit: DEFAULT_LIMIT },
 };
 
