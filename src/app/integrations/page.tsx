@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 export default function IntegrationsPage() {
   return (
-    <PageShell label="Integrations Hub">
+    <PageShell label="Integrations Hub" className="ig-page">
       <IntegrationsHeader />
       {/* Reading ?tab= opts the hub into client rendering */}
       <Suspense fallback={<div className="lb-panel lb-loading">Loading integrations…</div>}>

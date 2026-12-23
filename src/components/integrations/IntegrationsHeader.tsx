@@ -1,12 +1,9 @@
 export default function IntegrationsHeader() {
   return (
     <header className="ig-header">
-      <p className="page__eyebrow">Integrations</p>
-      <h1 className="page__title">All 488 Models in 1 Triage API Key</h1>
-      <p className="page__lede">
-        For crypto users and builders: pick a job, see the best models ranked, and combine up to 10
-        of them in one key for any app or bot. An MCP server for AI tools and pay-per-request with x402 are in preview.
-      </p>
+      <p className="page__eyebrow">Unified API</p>
+      <h1 className="page__title">One Key. Your Stack.</h1>
+      <p className="page__lede">Pick up to 10 models. Route automatically. Plug in anywhere.</p>
       <div className="lb-fresh" role="status">
         <span className="lb-fresh__item">
           <span className="status-dot" aria-hidden="true" />

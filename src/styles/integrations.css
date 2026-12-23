@@ -3,6 +3,24 @@
    the rt- panel/tag/segment/switch pieces and the globals.css tokens.
    Everything new is prefixed ig-. */
 
+/* Side gutters: 16px on phones, 24px from 640px, then the shared .content value.
+   Never less than the phone's own safe area (notch in landscape). */
+.content.ig-page {
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+  overflow-x: clip; /* nothing wide can slide the page sideways */
+}
+@media (min-width: 640px) {
+  .content.ig-page {
+    padding-left: max(clamp(24px, 4vw, 56px), env(safe-area-inset-left));
+    padding-right: max(clamp(24px, 4vw, 56px), env(safe-area-inset-right));
+  }
+}
+@media (max-width: 639px) {
+  /* iOS zooms in on fields under 16px and stays zoomed, cutting off the left edge */
+  .ig-page :is(input:not([type="checkbox"]), select, textarea) { font-size: 16px; }
+}
+
 .ig-header { margin-bottom: 4px; }
 .ig-tabs { margin: 28px 0 20px; }
 .ig-tabs .lb-pill:not(.is-active) { background: rgba(10, 7, 18, .72); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }

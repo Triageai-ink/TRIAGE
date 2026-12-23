@@ -1,4 +1,4 @@
-/* ===== Home main screen: launch status strip + integration trio =====
+/* ===== Home main screen: launch status strip + feature cards =====
    Built on the globals.css tokens and the .lb-fresh / .lb-panel looks. */
 
 .content.hm {
@@ -49,9 +49,9 @@
 .hm-status__pill code { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
 .hm-status.is-live { border-color: rgba(154, 107, 255, .45); }
 
-/* integration trio */
-.hm-trio { margin-top: auto; } /* stays at the bottom when the status strip is hidden */
-.hm-trio__list {
+/* feature cards */
+.hm-features { margin-top: auto; } /* stays at the bottom when the status strip is hidden */
+.hm-features__list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
@@ -59,13 +59,12 @@
   padding: 0;
   list-style: none;
 }
-.hm-trio__list li { display: flex; min-width: 0; }
+.hm-features__list li { display: flex; min-width: 0; }
 .hm-card {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 8px;
-  padding: 20px 22px 18px;
+  padding: 24px 24px 22px;
   border: 1px solid rgba(200, 170, 255, .14);
   border-radius: 16px;
   background: rgba(10, 7, 18, .72);
@@ -81,15 +80,35 @@
   transform: translateY(-2px);
   outline: none;
 }
+.hm-card__icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 18px;
+  border: 1px solid rgba(154, 107, 255, .4);
+  border-radius: 12px;
+  background: rgba(123, 60, 255, .14);
+  color: #cdb8ff;
+  transition: border-color .25s, box-shadow .25s, color .25s;
+}
+.hm-card:hover .hm-card__icon, .hm-card:focus-visible .hm-card__icon {
+  border-color: rgba(200, 170, 255, .7);
+  box-shadow: 0 0 18px rgba(123, 60, 255, .45);
+  color: var(--text);
+}
 .hm-card__title { font-size: 17px; font-weight: 600; letter-spacing: .01em; }
-.hm-card__body { flex: 1; color: var(--muted); font-size: 14px; line-height: 1.55; }
-.hm-card__cta { margin-top: 6px; color: var(--violet-bright); font-size: 13px; font-weight: 500; }
+.hm-card__body { flex: 1; margin-top: 8px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+.hm-card__cta { margin-top: 18px; color: var(--violet-bright); font-size: 13px; font-weight: 500; }
 .hm-card__arrow { display: inline-block; transition: transform .25s var(--ease); }
 .hm-card:hover .hm-card__arrow, .hm-card:focus-visible .hm-card__arrow { transform: translateX(3px); }
 
 @media (max-width: 760px) {
-  .hm-trio__list { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .hm-card { padding: 16px 18px; }
+  .hm-features__list { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .hm-card { display: grid; grid-template-columns: 42px minmax(0, 1fr); column-gap: 16px; padding: 18px; }
+  .hm-card__icon { grid-row: 1 / span 3; margin-bottom: 0; }
+  .hm-card__body { margin-top: 4px; }
+  .hm-card__cta { margin-top: 10px; }
   .hm-status { border-radius: 16px; }
   .hm-status__sep { display: none; }
 }
