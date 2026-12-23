@@ -1,16 +1,16 @@
 /**
  * In-memory implementation of the storage contract in ./types.ts.
  *
- * SANDBOX: data lives in the server's memory, so it resets whenever the
- * server restarts or redeploys, and separate server instances don't share
- * it. Good for building and testing; swap in a real database before launch.
+ * Data lives in the server's memory, so it resets whenever the server
+ * restarts or redeploys, and separate server instances don't share it. API
+ * keys and usage logs move to Supabase once it is configured.
  *
  * Every value is copied on the way in and out, so callers can't change
  * stored data by accident (a real database behaves the same way).
  */
 import type { ScamTestSubmission } from "@/types/triage";
 import type { ApiKeyRecord } from "@/lib/integrations";
-import { sampleApiKeys, scamSubmissions } from "@/lib/mock-data";
+import { scamSubmissions } from "@/lib/mock-data";
 import type {
   ApiKeyStore,
   ClaimResult,
@@ -20,6 +20,7 @@ import type {
   RewardStore,
   SubmissionFilter,
   SubmissionStore,
+  UsageLogStore,
 } from "./types";
 
 const copy = <T>(v: T): T => structuredClone(v);
@@ -30,43 +31,60 @@ const newestFirst = <T extends { createdAt?: string; submittedAt?: string }>(a: 
 /* ------------------------------------------------------------------ */
 
 class MemoryApiKeyStore implements ApiKeyStore {
-  /** ownerId → keyId → stored key */
-  private byOwner = new Map<string, Map<string, NewApiKey>>();
+  /** keyId → stored key, oldest first */
+  private rows = new Map<string, { ownerId: string; hash: string; record: ApiKeyRecord }>();
 
-  /** A new owner starts with the two sample keys (no secret, so unusable). */
-  private keysOf(ownerId: string) {
-    let m = this.byOwner.get(ownerId);
-    if (!m) {
-      // Stored in reverse so list() (newest stored first) shows them in their sample order.
-      const seeds = sampleApiKeys(Date.now()).reverse();
-      m = new Map(seeds.map((record) => [record.id, { record, secretHash: "" }]));
-      this.byOwner.set(ownerId, m);
-    }
-    return m;
+  private owned(ownerId: string, keyId: string) {
+    const row = this.rows.get(keyId);
+    return row?.ownerId === ownerId ? row : undefined;
   }
 
-  /** Newest created first; the sample keys keep their own order at the end. */
   async list(ownerId: string): Promise<ApiKeyRecord[]> {
-    return [...this.keysOf(ownerId).values()].reverse().map((k) => copy(k.record));
+    return [...this.rows.values()].filter((r) => r.ownerId === ownerId).reverse().map((r) => copy(r.record));
   }
 
-  async create(ownerId: string, key: NewApiKey): Promise<ApiKeyRecord> {
-    this.keysOf(ownerId).set(key.record.id, copy(key));
-    return copy(key.record);
+  async create(ownerId: string, { hash, ...key }: NewApiKey): Promise<ApiKeyRecord> {
+    const record: ApiKeyRecord = {
+      ...key,
+      id: crypto.randomUUID(),
+      spentUsd: 0,
+      requestCount: 0,
+      revoked: false,
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+    };
+    this.rows.set(record.id, { ownerId, hash, record });
+    return copy(record);
   }
 
   async get(ownerId: string, keyId: string): Promise<ApiKeyRecord | null> {
-    const k = this.keysOf(ownerId).get(keyId);
-    return k ? copy(k.record) : null;
+    const row = this.owned(ownerId, keyId);
+    return row ? copy(row.record) : null;
   }
 
-  async revoke(ownerId: string, keyId: string, at: string): Promise<ApiKeyRecord | null> {
-    const k = this.keysOf(ownerId).get(keyId);
-    if (!k) return null;
-    k.record.revokedAt ??= at;
-    return copy(k.record);
+  async revoke(ownerId: string, keyId: string): Promise<ApiKeyRecord | null> {
+    const row = this.owned(ownerId, keyId);
+    if (!row) return null;
+    row.record.revoked = true;
+    return copy(row.record);
+  }
+
+  async findByHash(hash: string): Promise<ApiKeyRecord | null> {
+    const row = [...this.rows.values()].find((r) => r.hash === hash);
+    return row ? copy(row.record) : null;
+  }
+
+  async addUsage(keyId: string, costUsd: number, at: string): Promise<void> {
+    const row = this.rows.get(keyId);
+    if (!row) return;
+    row.record.requestCount++;
+    row.record.spentUsd += costUsd;
+    row.record.lastUsedAt = at;
   }
 }
+
+/** Usage logs are only worth keeping in a real database. */
+const noUsageLogs: UsageLogStore = { add: async () => {} };
 
 /* ------------------------------------------------------------------ */
 
@@ -128,6 +146,7 @@ class MemoryRewardStore implements RewardStore {
 export function createMemoryDatabase(): Database {
   return {
     apiKeys: new MemoryApiKeyStore(),
+    usageLogs: noUsageLogs,
     submissions: new MemorySubmissionStore(scamSubmissions),
     rewards: new MemoryRewardStore(),
   };

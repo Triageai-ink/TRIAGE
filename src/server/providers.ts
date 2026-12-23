@@ -98,9 +98,14 @@ export interface ProviderCall {
   timeoutMs: number;
 }
 
-export async function callProvider(call: ProviderCall): Promise<{ reply: string; model: string }> {
-  const { url, headers, body } = buildRequest(call.provider, call.key, call.model, call.prompt);
-  const timeout = AbortSignal.timeout(call.timeoutMs);
+/** POSTs to a provider and returns its JSON, or throws a ProviderError. */
+async function send(
+  { url, headers, body }: { url: string; headers: Record<string, string>; body: object },
+  provider: ByokProvider,
+  signal: AbortSignal,
+  timeoutMs: number,
+): Promise<{ data: unknown; status: number }> {
+  const timeout = AbortSignal.timeout(timeoutMs);
 
   let res: Response;
   let data: unknown;
@@ -112,17 +117,17 @@ export async function callProvider(call: ProviderCall): Promise<{ reply: string;
       cache: "no-store",
       // A redirect could carry the key and prompt to another host.
       redirect: "error",
-      signal: AbortSignal.any([call.signal, timeout]),
+      signal: AbortSignal.any([signal, timeout]),
     });
     data = await res.json().catch((err) => {
-      if (timeout.aborted || call.signal.aborted) throw err;
+      if (timeout.aborted || signal.aborted) throw err;
       return null;
     });
   } catch {
     // The original error is dropped on purpose: it could quote the key.
     throw new ProviderError(timeout.aborted ? "timeout" : "unavailable");
   }
-  if (call.provider === "openrouter" && res.status !== 401 && outOfCreditBody.safeParse(data).success) {
+  if (provider === "openrouter" && res.status !== 401 && outOfCreditBody.safeParse(data).success) {
     throw new ProviderError("no_credit", res.status);
   }
   if (!res.ok) {
@@ -130,6 +135,12 @@ export async function callProvider(call: ProviderCall): Promise<{ reply: string;
     const badKey = res.status === 400 && /api[ _]key (not valid|invalid)|API_KEY_INVALID|incorrect api key/i.test(JSON.stringify(data));
     throw new ProviderError(badKey ? "bad_key" : kindForStatus(res.status), res.status);
   }
+  return { data, status: res.status };
+}
+
+export async function callProvider(call: ProviderCall): Promise<{ reply: string; model: string }> {
+  const request = buildRequest(call.provider, call.key, call.model, call.prompt);
+  const { data, status } = await send(request, call.provider, call.signal, call.timeoutMs);
 
   let reply: string | undefined;
   let model: string | undefined;
@@ -143,6 +154,51 @@ export async function callProvider(call: ProviderCall): Promise<{ reply: string;
     reply = a?.choices[0].message.content;
     model = a?.model;
   }
-  if (!reply?.trim()) throw new ProviderError("no_answer", res.status);
+  if (!reply?.trim()) throw new ProviderError("no_answer", status);
   return { reply: reply.trim(), model: model || call.model };
+}
+
+/* ------------------------------------------------------------------ */
+/* Whole conversations, for the OpenAI-compatible gateway              */
+/* ------------------------------------------------------------------ */
+
+const tokenCount = z.number().int().nonnegative();
+/** The message is passed on as it came, so tool calls and refusals survive. */
+const completionAnswer = z.object({
+  model: z.string().optional(),
+  choices: z
+    .array(
+      z.object({
+        message: z.looseObject({
+          content: z.string().nullish(),
+          tool_calls: z.array(z.looseObject({})).nullish(),
+        }),
+        finish_reason: z.string().nullish(),
+      }),
+    )
+    .min(1),
+  usage: z
+    .object({
+      prompt_tokens: tokenCount,
+      completion_tokens: tokenCount,
+      /** What OpenRouter charged, in USD. */
+      cost: z.number().nonnegative().nullish(),
+    })
+    .nullish()
+    .catch(undefined),
+});
+export type CompletionAnswer = z.output<typeof completionAnswer>;
+
+/** Sends an OpenAI-format request body to OpenRouter. */
+export async function callOpenRouterChat(
+  key: string,
+  body: { model: string } & Record<string, unknown>,
+  signal: AbortSignal,
+  timeoutMs: number,
+): Promise<CompletionAnswer> {
+  const request = { url: CHAT_URLS.openrouter, headers: { Authorization: `Bearer ${key}` }, body };
+  const { data, status } = await send(request, "openrouter", signal, timeoutMs);
+  const answer = completionAnswer.safeParse(data);
+  if (!answer.success) throw new ProviderError("no_answer", status);
+  return answer.data;
 }

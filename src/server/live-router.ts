@@ -1,5 +1,6 @@
 /**
- * Live routing for POST /api/v1/router/execute: picks the model with the same
+ * Live routing for POST /api/v1/router/execute, and the parts of it that
+ * POST /api/v1/chat/completions shares (see ./gateway.ts): picks the model with the same
  * router logic as the simulator, calls it, and moves to a backup if it fails.
  * When the server's own key runs out of credit, a free model answers instead.
  */
@@ -18,11 +19,11 @@ import { getCatalogue, getFreeModels, MODEL_NAMES } from "@/server/models";
 import { callProvider, PROVIDER_LABELS, ProviderError } from "@/server/providers";
 
 /** First choice plus two backups. */
-const MAX_ATTEMPTS = 3;
+export const MAX_ATTEMPTS = 3;
 /** Three timeouts must fit in the route's maxDuration. */
 export const ATTEMPT_TIMEOUT_MS = 38_000;
 /** All tries together, so free models tried after slow paid ones still fit too. */
-const TOTAL_TIMEOUT_MS = MAX_ATTEMPTS * ATTEMPT_TIMEOUT_MS;
+export const TOTAL_TIMEOUT_MS = MAX_ATTEMPTS * ATTEMPT_TIMEOUT_MS;
 
 export class ModelChoiceError extends Error {}
 
@@ -31,7 +32,7 @@ export class ModelChoiceError extends Error {}
 /* ------------------------------------------------------------------ */
 
 /** A model the router can call. */
-interface Target {
+export interface Target {
   /** Leaderboard id if it's on the leaderboard, otherwise the id asked for. */
   id: string;
   /** The model's name as the provider writes it. */
@@ -54,7 +55,7 @@ function benchmarkedTarget(m: LeaderboardModel, provider: ByokProvider): Target 
 }
 
 /** The router's picks, best first, limited to what this provider can run. */
-function routerPicks(decision: RouteDecision, provider: ByokProvider): Target[] {
+export function routerPicks(decision: RouteDecision, provider: ByokProvider): Target[] {
   let models = candidatesFor(getPolicy(decision.policyId), decision.tier);
   if (provider !== "openrouter") {
     const own = (m: LeaderboardModel) => m.provider === DIRECT[provider].leaderboard;
@@ -144,6 +145,72 @@ Live answers turn on as soon as OPENROUTER_API_KEY is set on the server, or when
 }
 
 /* ------------------------------------------------------------------ */
+/* Trying models in order                                              */
+/* ------------------------------------------------------------------ */
+
+interface TryOptions {
+  /** The key belongs to the user, so failures are never logged. */
+  ownKey: boolean;
+  /** Switch to free models if the key is out of credit. Never for a user's own key: they need to know. */
+  freeFallback: boolean;
+  signal: AbortSignal;
+  attemptTimeoutMs?: number;
+}
+
+interface TryResult<T> {
+  result: T;
+  /** The model that answered. */
+  target: Target;
+  /** Models that were still left to try. */
+  backups: Target[];
+  /** The first choice, if another model answered. */
+  failed?: Target;
+  onFreeModels: boolean;
+}
+
+/** Calls each model until one answers. Throws the last ProviderError if none does. */
+export async function tryTargets<T>(
+  targets: Target[],
+  { ownKey, freeFallback, signal, attemptTimeoutMs = ATTEMPT_TIMEOUT_MS }: TryOptions,
+  call: (target: Target, timeoutMs: number) => Promise<T>,
+): Promise<TryResult<T>> {
+  const deadline = Date.now() + TOTAL_TIMEOUT_MS;
+  const firstChoice = targets[0];
+  let onFreeModels = false;
+  let lastError = new ProviderError("unavailable");
+
+  for (let i = 0; i < targets.length; i++) {
+    const target = targets[i];
+    const timeLeft = deadline - Date.now();
+    if (timeLeft <= 0) break;
+    try {
+      const result = await call(target, Math.min(attemptTimeoutMs, timeLeft));
+      return {
+        result,
+        target,
+        backups: targets.slice(i + 1),
+        failed: target === firstChoice ? undefined : firstChoice,
+        onFreeModels,
+      };
+    } catch (err) {
+      if (!(err instanceof ProviderError)) throw err;
+      lastError = err;
+      // Only our own key's failures are logged, and never the prompt.
+      if (!ownKey) console.warn(`Live model failed: ${target.apiName} (${err.kind}${err.status ? `, HTTP ${err.status}` : ""})`);
+      // Nobody is waiting after an abort, and another model won't fix a rejected key.
+      if (signal.aborted || err.kind === "bad_key") break;
+      if (err.kind === "no_credit") {
+        if (!freeFallback || onFreeModels) break;
+        onFreeModels = true;
+        targets = await freeTargets(targets.slice(0, i + 1));
+        i = -1;
+      }
+    }
+  }
+  throw lastError;
+}
+
+/* ------------------------------------------------------------------ */
 /* Run                                                                 */
 /* ------------------------------------------------------------------ */
 
@@ -188,44 +255,20 @@ export async function executeRoute(input: ExecuteInput): Promise<RouterExecuteRe
   // Counted once per request, only when the server's key is about to be used.
   if (!byok) await countHostedRequest();
 
-  const deadline = Date.now() + TOTAL_TIMEOUT_MS;
-  const firstChoice = targets[0];
-  let onFreeModels = false;
-  let lastError = new ProviderError("unavailable");
-
-  for (let i = 0; i < targets.length; i++) {
-    const target = targets[i];
-    const timeLeft = deadline - Date.now();
-    if (timeLeft <= 0) break;
-    try {
-      const { reply, model } = await callProvider({
-        provider,
-        key,
-        model: target.apiName,
-        prompt,
-        signal,
-        timeoutMs: Math.min(ATTEMPT_TIMEOUT_MS, timeLeft),
-      });
-      const failed = target === firstChoice ? undefined : firstChoice;
-      const routeDecision = decisionFor(base, target, targets.slice(i + 1), failed);
-      const note = onFreeModels ? freeModelNote(target) : undefined;
-      if (note) routeDecision.reason += ` ${note}`;
-      return { reply, modelUsed: model, fallbackUsed: !!failed, ...(note ? { note } : {}), routeDecision, live: true };
-    } catch (err) {
-      if (!(err instanceof ProviderError)) throw err;
-      lastError = err;
-      // Only our own key's failures are logged, and never the prompt.
-      if (!byok) console.warn(`Live model failed: ${target.apiName} (${err.kind}${err.status ? `, HTTP ${err.status}` : ""})`);
-      // Nobody is waiting after an abort, and another model won't fix a rejected key.
-      if (signal.aborted || err.kind === "bad_key") break;
-      if (err.kind === "no_credit") {
-        // A user's own key never falls back: they need to know it's out of credit.
-        if (byok || onFreeModels) break;
-        onFreeModels = true;
-        targets = await freeTargets(targets.slice(0, i + 1));
-        i = -1;
-      }
-    }
-  }
-  throw lastError;
+  const { result, target, backups, failed, onFreeModels } = await tryTargets(
+    targets,
+    { ownKey: !!byok, freeFallback: !byok, signal },
+    (t, timeoutMs) => callProvider({ provider, key, model: t.apiName, prompt, signal, timeoutMs }),
+  );
+  const routeDecision = decisionFor(base, target, backups, failed);
+  const note = onFreeModels ? freeModelNote(target) : undefined;
+  if (note) routeDecision.reason += ` ${note}`;
+  return {
+    reply: result.reply,
+    modelUsed: result.model,
+    fallbackUsed: !!failed,
+    ...(note ? { note } : {}),
+    routeDecision,
+    live: true,
+  };
 }

@@ -23,15 +23,22 @@ export function apiError(status: number, code: string, message: string, issues?:
   return NextResponse.json(body, { status });
 }
 
+/** For routes whose storage can fail. Logs the reason and keeps it out of the answer. */
+export function storageError(err: unknown) {
+  console.error(err instanceof Error ? err.message : "Storage failed");
+  return apiError(503, "storage_unavailable", "Saved data can't be reached right now. Try again in a minute.");
+}
+
 /** Header that says whose API keys a request is about. */
 export const OWNER_HEADER = "X-Triage-Owner";
 const OWNER_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 /**
- * SANDBOX stand-in for sign-in: the caller names itself with an owner id
- * (8–64 letters, digits, - or _), and only sees and changes its own keys.
- * It is not secret and proves nothing; replace it with real accounts
- * (the signed-in user's id) before launch.
+ * Stand-in for sign-in: the caller names itself with an owner id (8–64
+ * letters, digits, - or _), and only sees and changes its own keys. The site
+ * uses a long random id kept in the browser. Anyone who has it can list and
+ * revoke those keys, but never read them. Replace it with real accounts
+ * (the signed-in user's id) when there are some.
  */
 export function readOwner(req: Request): { ownerId: string } | { response: NextResponse<ApiError> } {
   const ownerId = req.headers.get(OWNER_HEADER)?.trim();

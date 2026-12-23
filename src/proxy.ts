@@ -5,17 +5,20 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { apiError } from "@/lib/api";
+import { openAiError } from "@/server/openai-errors";
 import { countInMemory, countShared, type Count } from "@/server/counters";
 
 export const config = { matcher: "/api/v1/:path*" };
 
 const MINUTE_MS = 60_000;
-/** Requests per minute per IP. The two router routes are counted on their own. */
+/** Requests per minute per IP. The routes that run models are counted on their own. */
 export const EXECUTE_LIMIT = 10;
 export const DEFAULT_LIMIT = 60;
+const CHAT_PATH = "/api/v1/chat/completions";
 const ROUTER_LIMITS: Record<string, { name: string; limit: number }> = {
   "/api/v1/router/execute": { name: "execute", limit: EXECUTE_LIMIT },
   "/api/v1/router/simulate": { name: "simulate", limit: DEFAULT_LIMIT },
+  [CHAT_PATH]: { name: "chat", limit: DEFAULT_LIMIT },
 };
 
 /**
@@ -55,11 +58,9 @@ export async function proxy(req: NextRequest) {
   if (used.count <= limit) return NextResponse.next({ headers });
 
   const seconds = Math.max(1, Math.ceil(used.resetMs / 1000));
-  const res = apiError(
-    429,
-    "rate_limited",
-    `Too many requests: the limit is ${limit} per minute. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`,
-  );
+  const message = `Too many requests: the limit is ${limit} per minute. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
+  // OpenAI SDKs and browser apps need the gateway's own error format.
+  const res = name === "chat" ? openAiError(429, "rate_limited", message) : apiError(429, "rate_limited", message);
   for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
   res.headers.set("Retry-After", String(seconds));
   res.headers.set("Cache-Control", "no-store");

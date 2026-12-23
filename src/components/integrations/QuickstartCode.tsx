@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import {
   API_BASE_URL,
+  EXAMPLE_MODEL,
   POLICY_HEADER_VALUES,
   QUICKSTART_LANGS,
   ROUTER_MODEL,
@@ -27,13 +28,16 @@ export default function QuickstartCode() {
           Quickstart
         </h2>
         <span className="rt-panel__hint">
-          OpenAI-compatible · <code className="ig-inline">POST /v1/chat/completions</code>
+          OpenAI-compatible · <code className="ig-inline">POST /api/v1/chat/completions</code>
         </span>
       </div>
 
       <p className="ig-intro">
-        Point any OpenAI SDK at <code className="ig-inline">{API_BASE_URL}</code> and use the model{" "}
-        <code className="ig-inline">{ROUTER_MODEL}</code>. TRIAGE picks the model for each request.
+        Use one key in any app, bot or OpenAI SDK. In Cursor and other apps that let you set an OpenAI base
+        URL, enter <code className="ig-inline">{API_BASE_URL}</code> and your{" "}
+        <code className="ig-inline">trg_sk_...</code> key. Use the model{" "}
+        <code className="ig-inline">{ROUTER_MODEL}</code> to let Triage pick for each prompt, or any model id
+        such as <code className="ig-inline">{EXAMPLE_MODEL}</code>.
       </p>
 
       <div className="ig-toolbar">
@@ -58,7 +62,7 @@ export default function QuickstartCode() {
           checked={withPolicy}
           onChange={setWithPolicy}
           label="X-Triage-Policy header"
-          description="Optional. Without it, requests use your account’s default policy."
+          description="Optional, for triage/auto only. Without it, requests use Balanced."
         />
         {withPolicy && (
           <div className="ig-policy__select">
@@ -82,6 +86,12 @@ export default function QuickstartCode() {
       </div>
 
       <CodeBlock code={quickstartSnippet(lang, withPolicy ? policy : null)} title={file} copyLabel={`${file} snippet`} />
+
+      <p className="ig-note">
+        Zero-Log mode: add your own OpenRouter key in an <code className="ig-inline">X-OpenRouter-Key</code>{" "}
+        header. Requests are billed to your OpenRouter account and no usage log is kept. Prompts and answers are
+        never stored in any mode, and messages with a seed phrase or private key are blocked.
+      </p>
     </section>
   );
 }
