@@ -206,15 +206,13 @@ export const KEY_PREFIX = "trg_sk_";
 /** A whole key: the prefix and 32 hex characters. */
 export const API_KEY_RE = /^trg_sk_[0-9a-f]{32}$/;
 export const MAX_ACTIVE_KEYS = 5;
-export const DEFAULT_SPEND_CAP = 5;
-export const MAX_SPEND_CAP = 10_000;
 
 export interface ApiKeyRecord extends KeyStack {
   id: string;
   name: string;
   /** Visible start of the key, e.g. "trg_sk_a1b2...". */
   prefix: string;
-  /** Total the key may spend. It doesn't reset. 0 is a free key: it only runs free models. */
+  /** Total the key may spend: its models' prices added up when it was paid for. It doesn't reset. 0 is a free key: it only runs free models. */
   spendCapUsd: number;
   spentUsd: number;
   requestCount: number;
@@ -245,16 +243,4 @@ export const createKeySchema = z.object({
     .min(1, "Give the key a name.")
     .max(40, "Keep the name to 40 characters or fewer.")
     .regex(/^[\w .\-]+$/, "Use letters, numbers, spaces, dots, dashes or underscores."),
-  spendCapUsd: z
-    .string()
-    .trim()
-    .min(1, "Set a spend cap.")
-    .regex(/^\d+(\.\d{1,2})?$/, "Enter an amount in dollars, like 5 or 99.50.")
-    .transform(Number)
-    .pipe(
-      z
-        .number()
-        .refine((v) => v === 0 || v >= 1, "The cap must be $0 for a free key, or at least $1.")
-        .max(MAX_SPEND_CAP, `The cap can be at most $${MAX_SPEND_CAP.toLocaleString("en-US")}.`),
-    ),
 });

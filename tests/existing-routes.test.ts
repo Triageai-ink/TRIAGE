@@ -1,5 +1,5 @@
 /** Regression checks for the routes that shipped before live execution. */
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as leaderboard } from "@/app/api/v1/leaderboard/route";
 import { POST as simulate } from "@/app/api/v1/router/simulate/route";
 import { GET as testQuote } from "@/app/api/v1/x402/test-quote/route";
@@ -8,7 +8,18 @@ import { GET as listKeys, POST as createKey } from "@/app/api/v1/keys/route";
 import { DELETE as revokeKey, GET as getKey } from "@/app/api/v1/keys/[id]/route";
 import { GET as listSubmissions, POST as submit } from "@/app/api/v1/bounties/submissions/route";
 import { POST as claim } from "@/app/api/v1/bounties/submissions/[id]/claim/route";
-import { get, post, signedIn, wallet } from "./helpers";
+import { resetCatalogue } from "@/server/models";
+import { get, mockProviders, post, signedIn, wallet } from "./helpers";
+
+// Runs before the imports above: the switches are read once, on import.
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_ENABLE_LEADERBOARD = "true";
+  process.env.NEXT_PUBLIC_ENABLE_PHASE2_TOKEN = "true";
+});
+beforeEach(() => {
+  resetCatalogue();
+  mockProviders(() => new Response(null, { status: 500 }));
+});
 
 const ADDRESS = "0x1111111111111111111111111111111111111111";
 const ME = signedIn(ADDRESS);
@@ -55,11 +66,11 @@ describe("existing routes", () => {
     const { activeCount } = await (await listKeys(get("", mine))).json();
     const made = [];
     for (let i = activeCount; i < 5; i++) {
-      const res = await createKey(post({ name: `Key ${i}`, spendCapUsd: 50 }, mine));
+      const res = await createKey(post({ name: `Key ${i}`, filters: ["free"] }, mine));
       expect(res.status).toBe(201);
       made.push(await res.json());
     }
-    expect((await createKey(post({ name: "One more", spendCapUsd: 50 }, mine))).status).toBe(409);
+    expect((await createKey(post({ name: "One more", filters: ["free"] }, mine))).status).toBe(409);
     const after = await (await listKeys(get("", mine))).json();
     expect(after.activeCount).toBe(5);
     expect(JSON.stringify(after)).not.toContain("secret");

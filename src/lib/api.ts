@@ -23,6 +23,10 @@ export function apiError(status: number, code: string, message: string, issues?:
   return NextResponse.json(body, { status });
 }
 
+/** The handler, or a plain 404 while the feature it belongs to is switched off (src/lib/features.ts). */
+export const whenEnabled = <A extends unknown[], R extends Response | Promise<Response>>(enabled: boolean, handler: (...args: A) => R) =>
+  enabled ? handler : (..._: A) => apiError(404, "not_found", "Not found.");
+
 /** For routes whose storage can fail. Logs the reason and keeps it out of the answer. */
 export function storageError(err: unknown) {
   console.error(err instanceof Error ? err.message : "Storage failed");

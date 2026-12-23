@@ -1,18 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import DocsNav, { type DocsLink } from "@/components/docs/DocsNav";
 import CodeBlock from "@/components/integrations/CodeBlock";
 import { API_BASE_URL, EXAMPLE_MODEL, ROUTER_MODEL } from "@/lib/integrations";
-import { CREDIT_PACKS, ROUTING_FEE_PERCENT, formatDollars, paymentQuote } from "@/lib/payments";
+import { REQUESTS_PER_MILLION, ROUTING_FEE_PERCENT, formatDollars, paymentQuote } from "@/lib/payments";
 import { MAX_STACK } from "@/lib/smart-router";
+import { getCatalogue } from "@/server/models";
 
 export const metadata: Metadata = {
   title: "Docs",
   description: "How Triage works, the API reference, security, payments and legal terms.",
 };
+
+/** Rendered per request, so the model count follows the live list. */
+export const dynamic = "force-dynamic";
 
 const SECTIONS: DocsLink[] = [
   { id: "how-it-works", label: "How Triage Works" },
@@ -48,6 +52,18 @@ const ERROR = `{
     "code": "spend_cap_reached"
   }
 }`;
+
+const MODEL_COUNT_FALLBACK = "480+";
+
+/** How many models the live list has now, or a round number while it can't be read. */
+async function ModelCount() {
+  const { models, source } = await getCatalogue();
+  return source === "openrouter" ? models.length.toLocaleString("en-US") : MODEL_COUNT_FALLBACK;
+}
+
+/** Two made-up models, to show how a key is priced. */
+const EXAMPLE_PRICES = [3, 5];
+const EXAMPLE_QUOTE = paymentQuote(EXAMPLE_PRICES.reduce((a, b) => a + b, 0));
 
 const C = ({ children }: { children: ReactNode }) => <code className="ig-inline">{children}</code>;
 
@@ -91,7 +107,10 @@ export default function DocsPage() {
         <div className="dc-body">
           <Section index={0}>
             <p>
-              Triage gives you one API key for many AI models. You say what you’re building, and the Smart Router ranks 488
+              Triage gives you one API key for many AI models. You say what you’re building, and the Smart Router ranks{" "}
+              <Suspense fallback={MODEL_COUNT_FALLBACK}>
+                <ModelCount />
+              </Suspense>{" "}
               models and sends each request to a good fit. Build a key on the <Link href="/router">Router page</Link>, then{" "}
               <Link href="/integrations">plug it into your app</Link>.
             </p>
@@ -219,8 +238,9 @@ export default function DocsPage() {
                 <strong>Free models:</strong> $0. If every model on your key is free, there is nothing to pay.
               </li>
               <li>
-                <strong>Paid models:</strong> pay once for each key, in USDC on Base, when you create it. You choose the key’s usage
-                allowance and approve the payment in your own wallet.
+                <strong>Paid models:</strong> pay once for each key, in USDC on Base, when you create it. The price is the
+                per-1M-token prices of all the models in your stack added up, and it updates live as you change your picks. With
+                Auto Route, it’s the Smart Router’s picks that are added up.
               </li>
               <li>
                 <strong>Routing fee:</strong> {ROUTING_FEE_PERCENT}%, added on top and shown before you pay.
@@ -229,34 +249,46 @@ export default function DocsPage() {
             <table className="dc-table dc-table--num">
               <thead>
                 <tr>
-                  <th scope="col">Key usage allowance</th>
-                  <th scope="col">Fee ({ROUTING_FEE_PERCENT}%)</th>
-                  <th scope="col">Total USDC</th>
+                  <th scope="col">Example key</th>
+                  <th scope="col">Price</th>
                 </tr>
               </thead>
               <tbody>
-                {CREDIT_PACKS.map((p) => {
-                  const q = paymentQuote(p);
-                  return (
-                    <tr key={p}>
-                      <td>{formatDollars(q.creditUsd)}</td>
-                      <td>{formatDollars(q.feeUsd)}</td>
-                      <td>{formatDollars(q.totalUsd)}</td>
-                    </tr>
-                  );
-                })}
+                {EXAMPLE_PRICES.map((p, i) => (
+                  <tr key={p}>
+                    <td>Model {"AB"[i]}, per 1M tokens</td>
+                    <td>{formatDollars(p)}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <td>Subtotal, the key’s usage allowance</td>
+                  <td>{formatDollars(EXAMPLE_QUOTE.creditUsd)}</td>
+                </tr>
+                <tr>
+                  <td>Routing fee ({ROUTING_FEE_PERCENT}%)</td>
+                  <td>{formatDollars(EXAMPLE_QUOTE.feeUsd)}</td>
+                </tr>
+                <tr>
+                  <td>Total due (USDC on Base)</td>
+                  <td>{formatDollars(EXAMPLE_QUOTE.totalUsd)}</td>
+                </tr>
               </tbody>
             </table>
+            <p>
+              A model’s price is the average of its input and output price. A model that charges per request is priced as{" "}
+              {REQUESTS_PER_MILLION} requests. Triage works out the total again on the server and checks your payment on Base before
+              it makes the key.
+            </p>
             <p>Your wallet also pays Base’s network fee, usually well under a cent, in ETH.</p>
             <h3>Your wallet is the record</h3>
             <p>
               Each payment belongs to one API key. There is no Triage account balance to top up or share between keys. Reconnect the
               wallet you paid with on the <Link href="/router">Router page</Link> and your keys are listed there, each with its used
-              and remaining allowance, e.g. “$0.00 / $25.00 used”.
+              and remaining allowance, e.g. “$0.00 / {formatDollars(EXAMPLE_QUOTE.creditUsd)} used”.
             </p>
             <h3>Key usage allowance</h3>
             <p>
-              A paid key can spend the allowance you paid for, and it doesn’t reset. Once it’s used up the key stops
+              A paid key’s allowance is its models’ prices added up, without the routing fee. It can spend that much, and it doesn’t reset. Once it’s used up the key stops
               with <C>spend_cap_reached</C>; create a new key to carry on. A free key has no allowance to use up, but only runs free
               models. The allowance is checked before each request, so requests already running can go slightly past
               it.

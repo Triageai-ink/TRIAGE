@@ -1,5 +1,9 @@
 import { vi } from "vitest";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { CreateKeyResponse } from "@/lib/integrations";
+import type { KeyStack } from "@/lib/smart-router";
 import { createSession, SESSION_COOKIE } from "@/server/auth";
+import { db } from "@/server/db";
 
 export const post = (body: unknown, headers: Record<string, string> = {}) =>
   new Request("http://localhost/api", { method: "POST", body: JSON.stringify(body), headers });
@@ -10,6 +14,25 @@ export const get = (query = "", headers: Record<string, string> = {}) =>
 export const wallet = (name: string) => `0x${Buffer.from(name).toString("hex").padEnd(40, "0").slice(0, 40)}`;
 /** Request headers of a browser signed in with that wallet. */
 export const signedIn = (address: string) => ({ Cookie: `${SESSION_COOKIE}=${createSession(address)}` });
+
+/** Puts a key straight into storage, as if it had been paid for. For tests about using keys, not buying them. */
+export async function mintKey(owner: string, { name = "Bot", spendCapUsd = 5, ...stack }: Partial<KeyStack> & { name?: string; spendCapUsd?: number } = {}): Promise<CreateKeyResponse> {
+  const secret = `trg_sk_${randomBytes(16).toString("hex")}`;
+  const key = await db.apiKeys.create(owner, {
+    id: randomUUID(),
+    name,
+    prefix: `${secret.slice(0, 11)}...`,
+    hash: createHash("sha256").update(secret).digest("hex"),
+    spendCapUsd,
+    job: null,
+    customPrompt: null,
+    filters: [],
+    routingMode: "auto",
+    selectedModels: [],
+    ...stack,
+  });
+  return { key, secret };
+}
 
 export interface SentRequest {
   url: string;

@@ -1,15 +1,17 @@
-/** Key usage amounts, the 10% fee, paying from the wallet, and POST /api/v1/payments/record. */
+/** Key prices, the 10% fee, paying from the wallet, and paid keys in POST /api/v1/keys. */
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, erc20Abi, pad, toHex } from "viem";
-import { POST as createKey } from "@/app/api/v1/keys/route";
-import { POST as record } from "@/app/api/v1/payments/record/route";
+import { DELETE as revokeKey } from "@/app/api/v1/keys/[id]/route";
+import { GET as listKeys, POST as createKey } from "@/app/api/v1/keys/route";
 import CheckoutSummary from "@/components/integrations/CheckoutSummary";
 import { createLabel } from "@/components/integrations/KeyBuilder";
-import { USDC_ADDRESS, keySpendCap, paymentQuote, stackCost, treasuryWallet } from "@/lib/payments";
+import { USDC_ADDRESS, formatDollars, paymentQuote, stackSubtotal, treasuryWallet } from "@/lib/payments";
 import { pendingPayments, savePending, sendUsdc, waitForPayment } from "@/lib/usdc-checkout";
-import { json, post, signedIn, wallet } from "./helpers";
+import { db } from "@/server/db";
+import { resetCatalogue } from "@/server/models";
+import { get, json, post, signedIn, wallet } from "./helpers";
 
 const TREASURY = "0x52908400098527886E0F7030069857D2E4169EE7";
 const ME = wallet("payer");
@@ -27,31 +29,29 @@ afterEach(() => {
 });
 
 describe("amounts", () => {
-  it.each([
-    [5, 0.5, 5.5, "5500000"],
-    [10, 1, 11, "11000000"],
-    [25, 2.5, 27.5, "27500000"],
-  ])("$%d of usage has a 10%% fee of $%d and comes to $%d", (creditUsd, feeUsd, totalUsd, atomic) => {
-    expect(paymentQuote(creditUsd)).toEqual({ creditUsd, feeUsd, totalUsd, atomic: BigInt(atomic) });
+  const price = (pricePerMillion: number | null, pricePerRequest: number | null = null) => ({ pricePerMillion, pricePerRequest });
+  const models = { three: price(3), five: price(5), tenth: price(0.1), fifth: price(0.2), free: price(0), alsoFree: price(0), song: price(null, 0.04), varies: price(null) };
+
+  it.each<[string[], number, number, number, string]>([
+    [["three", "five"], 8, 0.8, 8.8, "8800000"],
+    [["three"], 3, 0.3, 3.3, "3300000"],
+    [["three", "five", "free"], 8, 0.8, 8.8, "8800000"],
+    [["tenth", "fifth"], 0.3, 0.03, 0.33, "330000"], // no 0.30000000000000004
+    [["song"], 2, 0.2, 2.2, "2200000"], // 50 requests
+    [["free", "alsoFree"], 0, 0, 0, "0"],
+  ])("adds up %j to $%d, plus a 10%% fee of $%d: $%d", (ids, creditUsd, feeUsd, totalUsd, atomic) => {
+    const subtotal = stackSubtotal(ids, models)!;
+    expect(subtotal).toBe(creditUsd);
+    expect(paymentQuote(subtotal)).toEqual({ creditUsd, feeUsd, totalUsd, atomic: BigInt(atomic) });
   });
 
-  it("calls a stack free only when every model is known to cost $0", () => {
-    const models = {
-      free: { pricePerMillion: 0, pricePerRequest: null },
-      paid: { pricePerMillion: 2, pricePerRequest: null },
-      perRequest: { pricePerMillion: 0, pricePerRequest: 0.1 },
-      varies: { pricePerMillion: null, pricePerRequest: null },
-    };
-    expect(stackCost(["free"], models)).toBe("free");
-    for (const id of ["paid", "perRequest", "varies", "unknown"]) expect(stackCost(["free", id], models)).toBe("paid");
-    expect(stackCost([], models)).toBeNull();
+  it("has no price for an empty stack, or one with an unknown price", () => {
+    for (const ids of [[], ["varies"], ["free", "varies"], ["free", "missing"]]) expect(stackSubtotal(ids, models)).toBeNull();
   });
 
-  it("caps a key at $0 for free models, and at the chosen amount for paid ones", () => {
-    expect(keySpendCap("free", 25, false)).toBe(0);
-    for (const usd of [5, 10, 25]) expect(keySpendCap("paid", usd, false)).toBe(usd);
-    // Paid for, then switched to free models before the key was made: they keep what they paid for.
-    expect(keySpendCap("free", 10, true)).toBe(10);
+  it("keeps cheap stacks exact, so they are never mistaken for free", () => {
+    expect(paymentQuote(0.0375)).toMatchObject({ creditUsd: 0.0375, feeUsd: 0.00375, totalUsd: 0.04125, atomic: BigInt(41_250) });
+    expect([0, 8, 5.5, 1.375, 0.04125, 0.000001].map(formatDollars)).toEqual(["$0.00", "$8.00", "$5.50", "$1.375", "$0.04125", "$0.000001"]);
   });
 
   it("ignores a missing or unusable treasury address", () => {
@@ -65,30 +65,39 @@ describe("amounts", () => {
 
 describe("the checkout summary", () => {
   const summary = (props: object) =>
-    renderToStaticMarkup(createElement(CheckoutSummary, { cost: "paid", credit: 5, canPay: true, disabled: false, onCredit: () => {}, onUseFree: () => {}, ...props }));
+    renderToStaticMarkup(createElement(CheckoutSummary, { subtotal: 8, modelCount: 2, perRequest: false, canPay: true, disabled: false, onUseFree: () => {}, ...props }))
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ");
 
-  it("shows the allowance, fee and total for paid models", () => {
-    const out = summary({}).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-    expect(out).toContain("Key usage allowance $5.00 Triage routing fee (10%) $0.50 Total due (USDC on Base) $5.50");
-    expect(out).toContain("Pay for this key");
-    expect(out).toContain("“$0.00 / $5.00 used”");
-    expect(out).not.toMatch(/credits/i);
-    expect(out).not.toContain("USDC checkout activates");
-    expect(summary({ credit: 25 })).toContain("$27.50");
+  it("shows the models' sum, the fee and the total, with nothing to choose", () => {
+    const out = summary({});
+    expect(out).toContain("2 models, price per 1M tokens added up $8.00 Triage routing fee (10%) $0.80 Total due (USDC on Base) $8.80");
+    expect(out).not.toMatch(/\$(5|10|25)\b|USDC checkout activates/);
+    expect(summary({ subtotal: 3, modelCount: 1 })).toContain("1 model, price per 1M tokens $3.00 Triage routing fee (10%) $0.30 Total due (USDC on Base) $3.30");
+    expect(summary({ perRequest: true })).toContain("priced as 50 requests");
   });
 
-  it("shows $0 for free models, and a notice while there is no treasury", () => {
-    expect(summary({ cost: "free" })).toContain("Free key — $0 due");
+  it("shows $0.00 for free models, and a notice while there is no treasury", () => {
+    expect(summary({ subtotal: 0 })).toContain("$0.00 — Free key");
     expect(summary({ canPay: false })).toContain("USDC checkout activates as soon as the treasury wallet is configured — you can still create a free-tier key or use BYOK");
   });
 
+  it("says whether a payment already sent covers the stack", () => {
+    const sent = (totalUsd: number) => summary({ paid: { txHash: tx(1), totalUsd } });
+    expect(sent(8.8)).toContain("Create your key to use it.");
+    expect(sent(5.5)).toContain("This stack costs more than that");
+    expect(sent(11)).toContain("costs less than you sent");
+  });
+
   it("names the button after what it will do", () => {
-    const label = (p: object) => createLabel({ signedIn: false, cost: "paid", checkout: true, paid: false, total: "$5.50", ...p });
-    expect(label({})).toBe("Connect Wallet & Pay $5.50 USDC");
-    expect(label({ signedIn: true })).toBe("Pay $5.50 USDC & Create Key");
-    expect(label({ cost: "free", checkout: false })).toBe("Connect Wallet & Create Key");
-    expect(label({ cost: "free", checkout: false, signedIn: true })).toBe("Create Free Unified Key");
-    expect(label({ checkout: false, signedIn: true })).toBe("Create Unified Key");
+    const label = (p: object) => createLabel({ signedIn: true, totalUsd: 8.8, canPay: true, paid: false, ...p });
+    expect(label({ signedIn: false })).toBe("Connect Wallet & Pay $8.80 USDC");
+    expect(label({})).toBe("Pay $8.80 USDC & Create Key");
+    expect(label({ paid: true })).toBe("Create Paid Key");
+    expect(label({ canPay: false })).toBe("Paid Keys Not Available Yet");
+    expect(label({ totalUsd: 0, canPay: false })).toBe("Create Free Unified Key");
+    expect(label({ totalUsd: 0, signedIn: false })).toBe("Connect Wallet & Create Key");
+    expect(label({ totalUsd: null })).toBe("Create Unified Key");
   });
 });
 
@@ -124,7 +133,7 @@ describe("paying from the wallet", () => {
 
   it.each<[string, Parameters<typeof fakeWallet>[0], RegExp]>([
     ["another account is selected", { eth_requestAccounts: () => [wallet("someone")] }, /different account/],
-    ["there isn't enough USDC", { eth_call: () => pad(toHex(5_499_999), { size: 32 }) }, /need \$5\.50.*has \$5\.49/],
+    ["there isn't enough USDC", { eth_call: () => pad(toHex(5_499_999), { size: 32 }) }, /need \$5\.50.*has \$5\.499999/],
     ["the wallet stays on another network", { wallet_switchEthereumChain: () => null }, /Switch your wallet to Base/],
   ])("sends nothing when %s", async (_, over, message) => {
     const w = fakeWallet(over);
@@ -141,9 +150,8 @@ describe("paying from the wallet", () => {
   it("remembers unfinished payments per wallet", () => {
     const store = new Map<string, string>();
     vi.stubGlobal("window", { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) } });
-    savePending(ME, tx(1), { txHash: tx(1), creditUsd: 5 });
-    savePending(ME, tx(1), { txHash: tx(1), creditUsd: 5, apiKeyId: "k" });
-    expect(pendingPayments(ME)).toEqual([{ txHash: tx(1), creditUsd: 5, apiKeyId: "k" }]);
+    savePending(ME, tx(1), { txHash: tx(1), totalUsd: 5.5 });
+    expect(pendingPayments(ME)).toEqual([{ txHash: tx(1), totalUsd: 5.5 }]);
     expect(pendingPayments(wallet("someone"))).toEqual([]);
     expect(savePending(ME, tx(1), null)).toEqual([]);
   });
@@ -158,7 +166,7 @@ interface Transfer {
   token?: string;
   status?: string;
 }
-const receipt = ({ from = ME, to = TREASURY, value = 5_500_000, token = USDC_ADDRESS, status = "0x1" }: Transfer = {}) => ({
+const receipt = ({ from = ME, to = TREASURY, value = 8_800_000, token = USDC_ADDRESS, status = "0x1" }: Transfer = {}) => ({
   status,
   logs: [
     {
@@ -169,144 +177,207 @@ const receipt = ({ from = ME, to = TREASURY, value = 5_500_000, token = USDC_ADD
   ],
 });
 
-/** Fakes the Base node, and optionally Supabase's payments and keys tables. */
-function network(result: object | null | Error, db?: { rows: Record<string, unknown>[]; insert?: () => Response | null }) {
-  const calls: { url: string; init?: RequestInit }[] = [];
-  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    calls.push({ url, init });
-    if (url === "https://mainnet.base.org") {
+const listed = (id: string, perMillion: number, extra: object = {}) => ({ id, name: id, context_length: 200_000, pricing: { prompt: String(perMillion / 1e6), completion: String(perMillion / 1e6), ...extra } });
+const MODELS = [listed("lab-a/three", 3), listed("lab-b/five", 5), listed("lab-c/gift:free", 0), listed("lab-d/song", 0, { request: "0.04" }), listed("lab-e/varies", -1e6)];
+
+interface Fake {
+  receipt?: object | null | Error;
+  /** Null while OpenRouter is down. */
+  models?: object[] | null;
+  /** Answers an insert into a Supabase table, or null to let it through. */
+  insert?: (table: string, row: Record<string, unknown>) => Response | null;
+}
+/** Fakes OpenRouter's list, the Base node and Supabase. */
+function network({ receipt: result = receipt(), models = MODELS, insert }: Fake = {}) {
+  const tables: Record<string, Record<string, unknown>[]> = { triage_api_keys: [], triage_payments: [] };
+  const rpc: { method: string; params: unknown[] }[] = [];
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    if (input === "https://openrouter.ai/api/v1/models") return models ? json({ data: models }) : json({}, 500);
+    if (input === "https://mainnet.base.org") {
+      rpc.push(JSON.parse(String(init!.body)));
       if (result instanceof Error) throw result;
       return json({ jsonrpc: "2.0", id: 1, result });
     }
-    if (db && url.startsWith("https://db.test/rest/v1/triage_payments")) {
-      if (init?.method !== "POST") return json(db.rows.filter((r) => url.includes(String(r.tx_hash))));
-      const refused = db.insert?.();
+    if (!input.startsWith("https://db.test/rest/v1/")) throw new Error(`Unexpected request: ${input}`);
+    const url = new URL(input);
+    const table = url.pathname.split("/").pop()!;
+    if (init?.method === "POST") {
+      const row = { created_at: "2026-12-23T00:00:00Z", last_used_at: null, ...JSON.parse(String(init.body)) };
+      const refused = insert?.(table, row);
       if (refused) return refused;
-      db.rows.push(JSON.parse(String(init.body)));
-      return json(db.rows.slice(-1), 201);
+      tables[table].push(row);
+      return json([row], 201);
     }
-    throw new Error(`Unexpected request: ${url}`);
+    return json(tables[table].filter((r) => [...url.searchParams].every(([k, v]) => !v.startsWith("eq.") || String(r[k]) === v.slice(3))));
   });
-  return calls;
+  return { rpc, tables };
 }
 
-describe("POST /payments/record", () => {
-  let apiKeyId: string;
-  const pay = (body: object = {}, headers = signedIn(ME)) => record(post({ apiKeyId, creditUsd: 5, txHash: tx(nextTx), ...body }, headers));
+describe("paid keys in POST /keys", () => {
+  const PAID = ["lab-a/three", "lab-b/five"];
+  let me = "";
+  let wallets = 0;
+  const make = (body: object = {}, owner = me) => createKey(post({ name: "Bot", routingMode: "preselected", selectedModels: PAID, ...body }, signedIn(owner)));
+  const buy = (body: object = {}, owner = me) => make({ txHash: tx(nextTx), ...body }, owner);
+  const paidBy = (over: Transfer = {}) => ({ receipt: receipt({ from: me, ...over }) });
   const code = async (res: Response) => [res.status, (await res.json()).error?.code];
-  beforeEach(async () => {
+  const keyCount = async (owner = me) => (await (await listKeys(get("", signedIn(owner)))).json()).keys.length;
+
+  beforeEach(() => {
+    resetCatalogue();
+    me = wallet(`buyer ${++wallets}`);
     nextTx++;
-    // Once the wallet has its five keys, the last one is used again
-    const res = await createKey(post({ name: `Pay ${nextTx}` }, signedIn(ME)));
-    if (res.status === 201) apiKeyId = (await res.json()).key.id;
-    expect(apiKeyId).toBeTruthy();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
-  it("checks the transfer on Base, then saves the server's own fee and total", async () => {
-    const calls = network(receipt());
-    const res = await pay();
+  it("asks for the live price of the stack, and makes no key without a payment", async () => {
+    const { rpc } = network();
+    const res = await make();
+    expect(res.status).toBe(402);
+    expect(await res.json()).toMatchObject({ error: { code: "payment_required" }, quote: { creditUsd: 8, feeUsd: 0.8, totalUsd: 8.8 } });
+    expect((await (await make({ selectedModels: ["lab-a/three", "lab-d/song"] })).json()).quote.totalUsd).toBe(5.5);
+    // Auto Route: Smart Router's picks, or the prompt-by-prompt router's
+    for (const body of [{ job: "writing" }, {}]) expect(await code(await make({ routingMode: "auto", selectedModels: undefined, ...body }))).toEqual([402, "payment_required"]);
+    expect(await keyCount()).toBe(0);
+    expect(rpc).toHaveLength(0);
+  });
+
+  it("makes the key once the transfer is confirmed, with the models' sum as its cap", async () => {
+    const { rpc } = network(paidBy());
+    const res = await buy();
     expect(res.status).toBe(201);
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
-    const payment = { ownerWallet: ME, apiKeyId, creditUsd: 5, feeUsd: 0.5, totalUsdc: 5.5, txHash: tx(nextTx), chain: "base", status: "confirmed" };
-    expect(await res.json()).toEqual({ payment });
-    expect(JSON.parse(String(calls[0].init!.body))).toMatchObject({ method: "eth_getTransactionReceipt", params: [tx(nextTx)] });
-
-    const again = await pay();
-    expect(again.status).toBe(200);
-    expect(await again.json()).toEqual({ payment });
-    expect(calls).toHaveLength(1);
+    const { key, secret } = await res.json();
+    expect(secret).toMatch(/^trg_sk_/);
+    expect(key).toMatchObject({ spendCapUsd: 8, selectedModels: PAID });
+    expect(await db.payments.findByTx(tx(nextTx))).toEqual({ ownerWallet: me, apiKeyId: key.id, creditUsd: 8, feeUsd: 0.8, totalUsdc: 8.8, txHash: tx(nextTx), chain: "base", status: "confirmed" });
+    expect(rpc).toEqual([expect.objectContaining({ method: "eth_getTransactionReceipt", params: [tx(nextTx)] })]);
   });
 
-  it("needs a signed-in wallet and one of its own keys", async () => {
-    const calls = network(receipt());
-    expect(await code(await pay({}, {} as never))).toEqual([401, "wallet_required"]);
-    expect(await code(await pay({}, signedIn(wallet("someone"))))).toEqual([404, "not_found"]);
-    expect(calls).toHaveLength(0);
+  it("takes a payment above the total, and still caps the key at the models' sum", async () => {
+    network(paidBy({ value: 20_000_000 }));
+    expect((await (await buy()).json()).key.spendCapUsd).toBe(8);
+  });
+
+  it("makes only one key from a transaction, even after that key is revoked", async () => {
+    network(paidBy());
+    const { key } = await (await buy()).json();
+    expect(await code(await buy({ name: "Second" }))).toEqual([409, "payment_already_used"]);
+    expect(await code(await buy({ name: "Second", txHash: `0x${tx(nextTx).slice(2).toUpperCase()}` }))).toEqual([409, "payment_already_used"]);
+    await revokeKey(get("", signedIn(me)), { params: Promise.resolve({ id: key.id }) });
+    expect(await code(await buy({ name: "Second" }))).toEqual([409, "payment_already_used"]);
+    expect(await code(await buy({}, wallet("a thief")))).toEqual([409, "payment_already_used"]);
+    expect(await keyCount()).toBe(1);
+  });
+
+  it("makes one key when the same payment arrives twice at once", async () => {
+    network(paidBy());
+    const both = await Promise.all([buy({ name: "One" }), buy({ name: "Two" })]);
+    expect(both.filter((r) => r.status === 201)).toHaveLength(1);
+    expect(await keyCount()).toBe(1);
   });
 
   it.each<[string, Transfer]>([
     ["came from another wallet", { from: wallet("someone") }],
     ["went to another wallet", { to: wallet("someone") }],
-    ["was for less", { value: 5_499_999 }],
-    ["left out the fee", { value: 5_000_000 }],
+    ["was a little short", { value: 8_799_999 }],
+    ["left out the fee", { value: 8_000_000 }],
     ["used another token", { token: wallet("fake usdc") }],
   ])("refuses a transfer that %s", async (_, transfer) => {
-    network(receipt(transfer));
-    expect(await code(await pay())).toEqual([400, "payment_mismatch"]);
+    network(paidBy(transfer));
+    expect(await code(await buy())).toEqual([400, "payment_mismatch"]);
+    expect(await db.payments.findByTx(tx(nextTx))).toBeNull();
+    expect(await keyCount()).toBe(0);
   });
 
   it("refuses failed transactions, and asks to come back for unconfirmed ones", async () => {
-    network(receipt({ status: "0x0" }));
-    expect(await code(await pay())).toEqual([400, "payment_failed"]);
-    network(null);
-    const res = await pay();
+    network(paidBy({ status: "0x0" }));
+    expect(await code(await buy())).toEqual([400, "payment_failed"]);
+    network({ receipt: null });
+    const res = await buy();
     expect(res.headers.get("Retry-After")).toBe("3");
     expect(await code(res)).toEqual([409, "payment_pending"]);
+    expect(await keyCount()).toBe(0);
   });
 
   it("says when Base can't be reached, without quoting the node's address", async () => {
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    network(new Error("https://rpc.test/secret-token"));
-    expect(await code(await pay())).toEqual([503, "chain_unavailable"]);
-    expect(JSON.stringify(errors.mock.calls)).not.toContain("secret-token");
+    network({ receipt: new Error("https://rpc.test/secret-token") });
+    expect(await code(await buy())).toEqual([503, "chain_unavailable"]);
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("secret-token");
   });
 
-  it("rejects amounts that aren't credit packs, bad hashes and made-up totals", async () => {
-    const calls = network(receipt());
-    for (const bad of [{ creditUsd: 6 }, { creditUsd: "5" }, { txHash: "0x12" }, { totalUsdc: 1 }, { apiKeyId: "" }]) {
-      expect(await code(await pay(bad))).toEqual([400, "invalid_request"]);
-    }
-    expect(calls).toHaveLength(0);
-  });
-
-  it("is switched off until the treasury wallet is set", async () => {
+  it("only makes free keys until the treasury wallet is set", async () => {
     vi.stubEnv("NEXT_PUBLIC_TREASURY_WALLET", "");
-    expect(await code(await pay())).toEqual([503, "payments_unavailable"]);
+    const { rpc } = network(paidBy());
+    expect(await code(await make())).toEqual([503, "payments_not_configured"]);
+    expect(await code(await buy())).toEqual([503, "payments_not_configured"]);
+    expect(await code(await make({ selectedModels: ["lab-c/gift:free", "lab-a/three"] }))).toEqual([503, "payments_not_configured"]);
+    expect(rpc).toHaveLength(0);
+    const free = await make({ selectedModels: ["lab-c/gift:free"] });
+    expect(free.status).toBe(201);
+    expect((await free.json()).key.spendCapUsd).toBe(0);
+    expect((await make({ name: "Auto", routingMode: "auto", selectedModels: [], job: "writing", filters: ["free"] })).status).toBe(201);
+  });
+
+  it("refuses bad hashes, and models without a fixed price", async () => {
+    network(paidBy());
+    expect(await code(await buy({ txHash: "0x12" }))).toEqual([400, "invalid_request"]);
+    expect(await code(await make({ selectedModels: ["lab-c/gift:free", "lab-e/varies"] }))).toEqual([400, "invalid_request"]);
+  });
+
+  it("never sells by the built-in sample prices", async () => {
+    network({ ...paidBy(), models: null });
+    expect(await code(await buy({ selectedModels: ["openai/gpt-5"] }))).toEqual([503, "pricing_unavailable"]);
+  });
+
+  it("checks the key's name before asking for money", async () => {
+    network();
+    expect((await make({ selectedModels: ["lab-c/gift:free"] })).status).toBe(201);
+    expect(await code(await make())).toEqual([409, "duplicate_name"]);
   });
 
   describe("in Supabase", () => {
-    const KEY = "00000000-0000-4000-8000-000000000001";
-    const keyRow = { id: KEY, name: "Bot", key_prefix: "trg_sk_a1b2...", spend_cap_usd: 5, spent_usd: 0, request_count: 0, revoked: false, created_at: "2026-12-23T00:00:00Z", last_used_at: null };
-    function setUp(insert?: () => Response | null) {
+    beforeEach(() => {
       vi.stubEnv("SUPABASE_URL", "https://db.test");
       vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "sb_secret_x");
-      const db = { rows: [] as Record<string, unknown>[], insert };
-      const calls = network(receipt(), db);
-      const inner = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>;
-      vi.stubGlobal("fetch", async (u: string, i?: RequestInit) => (u.includes("/triage_api_keys") ? json([keyRow]) : inner(u, i)));
-      return { db, calls };
-    }
-
-    it("writes every column with an sb_secret_ key sent only as apikey", async () => {
-      const { db, calls } = setUp();
-      expect((await pay({ apiKeyId: KEY })).status).toBe(201);
-      expect(db.rows).toEqual([
-        { owner_wallet: ME, api_key_id: KEY, credit_usd: 5, fee_usd: 0.5, total_usdc: 5.5, tx_hash: tx(nextTx), chain: "base", status: "confirmed" },
-      ]);
-      const headers = calls.find((c) => c.url.includes("triage_payments") && c.init?.method === "POST")!.init!.headers as Record<string, string>;
-      expect(headers.apikey).toBe("sb_secret_x");
-      expect(headers).not.toHaveProperty("Authorization");
-      expect((await pay({ apiKeyId: KEY })).status).toBe(200);
-      expect(db.rows).toHaveLength(1);
     });
 
-    it("won't let one transaction pay for two keys", async () => {
-      const { db } = setUp();
-      db.rows.push({ owner_wallet: ME, api_key_id: "another-key", credit_usd: 5, fee_usd: 0.5, total_usdc: 5.5, tx_hash: tx(nextTx), chain: "base", status: "confirmed" });
-      expect(await code(await pay({ apiKeyId: KEY }))).toEqual([409, "payment_already_used"]);
+    it("saves the payment, then the key it names", async () => {
+      const order: string[] = [];
+      const { tables } = network({ ...paidBy(), insert: (table) => (order.push(table), null) });
+      expect((await buy()).status).toBe(201);
+      expect(order).toEqual(["triage_payments", "triage_api_keys"]);
+      expect(tables.triage_payments[0]).toMatchObject({ owner_wallet: me, api_key_id: tables.triage_api_keys[0].id, credit_usd: 8, fee_usd: 0.8, total_usdc: 8.8, tx_hash: tx(nextTx), chain: "base", status: "confirmed" });
+      expect(tables.triage_api_keys[0].spend_cap_usd).toBe(8);
     });
 
-    it("answers normally when a second request saved it first, and 503 when nothing was saved", async () => {
-      const { db } = setUp(() => {
-        db.rows.push({ owner_wallet: ME, api_key_id: KEY, credit_usd: "5", fee_usd: "0.5", total_usdc: "5.5", tx_hash: tx(nextTx), chain: "base", status: "confirmed" });
-        return json({ code: "23505" }, 409);
+    it("finishes a key that failed after its payment was saved, but not a dearer one", async () => {
+      let broken = true;
+      const { tables, rpc } = network({ ...paidBy(), insert: (table) => (broken && table === "triage_api_keys" ? json({}, 500) : null) });
+      expect(await code(await buy())).toEqual([503, "storage_unavailable"]);
+      expect([tables.triage_payments.length, tables.triage_api_keys.length]).toEqual([1, 0]);
+      broken = false;
+      expect(await code(await buy({ selectedModels: [...PAID, "lab-d/song"] }))).toEqual([400, "payment_mismatch"]);
+      expect(await code(await buy({}, wallet("a thief")))).toEqual([409, "payment_already_used"]);
+      const { key } = await (await buy()).json();
+      expect(key).toMatchObject({ id: tables.triage_payments[0].api_key_id, spendCapUsd: 8 });
+      expect(tables.triage_payments).toHaveLength(1);
+      expect(rpc).toHaveLength(1);
+      expect(await code(await buy({ name: "Again" }))).toEqual([409, "payment_already_used"]);
+    });
+
+    it("makes no key when another request saved the payment first, or when nothing was saved", async () => {
+      const first = network({
+        ...paidBy(),
+        insert: (table, row) => (first.tables[table].push({ ...row, api_key_id: "00000000-0000-4000-8000-000000000001" }), json({ code: "23505" }, 409)),
       });
-      expect((await pay({ apiKeyId: KEY })).status).toBe(200);
+      expect(await code(await buy())).toEqual([409, "payment_already_used"]);
+      expect(first.tables.triage_api_keys).toHaveLength(0);
 
-      vi.spyOn(console, "error").mockImplementation(() => {});
       nextTx++;
-      setUp(() => json({}, 500));
-      expect(await code(await pay({ apiKeyId: KEY }))).toEqual([503, "storage_unavailable"]);
+      const { tables } = network({ ...paidBy(), insert: () => json({}, 500) });
+      expect(await code(await buy())).toEqual([503, "storage_unavailable"]);
+      expect(tables.triage_api_keys).toHaveLength(0);
     });
   });
 });

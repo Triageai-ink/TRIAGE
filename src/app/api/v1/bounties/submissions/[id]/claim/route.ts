@@ -7,18 +7,21 @@
  * only be claimed by that wallet.
  *
  * SANDBOX: nothing is sent on-chain; credits live in server memory.
+ *
+ * Answers 404 unless NEXT_PUBLIC_ENABLE_PHASE2_TOKEN is "true".
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { ClaimSubmissionResponse } from "@/types/triage";
-import { apiError, parseJsonBody, walletAddress } from "@/lib/api";
+import { apiError, parseJsonBody, walletAddress, whenEnabled } from "@/lib/api";
+import { PHASE2_TOKEN_ENABLED } from "@/lib/features";
 import { db } from "@/server/db";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 const claimSchema = z.object({ address: walletAddress });
 
-export async function POST(req: Request, { params }: Ctx) {
+async function post(req: Request, { params }: Ctx) {
   const { id } = await params;
   const parsed = await parseJsonBody(req, claimSchema);
   if ("response" in parsed) return parsed.response;
@@ -49,3 +52,5 @@ export async function POST(req: Request, { params }: Ctx) {
   };
   return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
 }
+
+export const POST = whenEnabled(PHASE2_TOKEN_ENABLED, post);

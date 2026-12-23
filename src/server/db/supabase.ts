@@ -97,7 +97,7 @@ export const supabaseApiKeys: ApiKeyStore = {
       method: "POST",
       query: [["select", COLUMNS]],
       body: {
-        id: crypto.randomUUID(),
+        id: key.id,
         owner_wallet: wallet,
         name: key.name,
         key_prefix: key.prefix,

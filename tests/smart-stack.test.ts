@@ -4,12 +4,11 @@ import { POST as complete } from "@/app/api/v1/chat/completions/route";
 import { DELETE as revokeKey, GET as getKey, PATCH as patchKey } from "@/app/api/v1/keys/[id]/route";
 import { GET as listKeys, POST as createKey } from "@/app/api/v1/keys/route";
 import { POST as recommend } from "@/app/api/v1/router/recommend/route";
-import type { CreateKeyResponse } from "@/lib/integrations";
 import type { RecommendResponse } from "@/lib/smart-router";
 import { resetCounters } from "@/server/counters";
 import { resetCatalogue } from "@/server/models";
 import { promptJob } from "@/server/ranker";
-import { get, json, post, signedIn, wallet } from "./helpers";
+import { get, json, mintKey, post, signedIn, wallet } from "./helpers";
 
 /* ------------------------------------------------------------------ */
 /* A small catalogue with one model of each kind                       */
@@ -214,11 +213,9 @@ const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 const as = (name: string) => signedIn(wallet(name));
 const create = (body: object, owner = "stack_me") => createKey(post({ name: "Bot", ...body }, as(owner)));
 const patch = (id: string, body: object, owner = "stack_me") => patchKey(post(body, as(owner)), ctx(id));
-async function newKey(body: object, owner?: string): Promise<CreateKeyResponse> {
-  const res = await create({ name: `k${crypto.randomUUID().slice(0, 8)}`, ...body }, owner);
-  expect(res.status).toBe(201);
-  const made: CreateKeyResponse = await res.json();
-  cleanup.push([made.key.id, owner ?? "stack_me"]);
+async function newKey(stack: object, owner = "stack_me") {
+  const made = await mintKey(wallet(owner), stack);
+  cleanup.push([made.key.id, owner]);
   return made;
 }
 // A wallet can only have a few active keys at once
@@ -267,7 +264,9 @@ describe.each(["memory", "supabase"])("key stacks in %s", (store) => {
   });
 
   it("default to Auto Route without a job, and keep a description", async () => {
-    expect((await newKey({})).key).toMatchObject({ job: null, customPrompt: null, filters: [], routingMode: "auto", selectedModels: [] });
+    const made = await create({ filters: ["free"] }, "stack_new");
+    expect(made.status).toBe(201);
+    expect((await made.json()).key).toMatchObject({ job: null, customPrompt: null, filters: ["free"], routingMode: "auto", selectedModels: [], spendCapUsd: 0 });
     const { key } = await newKey({ job: "custom", customPrompt: "making video edits" });
     expect(await (await getKey(get("", as("stack_me")), ctx(key.id))).json()).toMatchObject({ job: "custom", customPrompt: "making video edits" });
   });
@@ -317,8 +316,12 @@ describe("free keys (a $0 spend cap)", () => {
     expect(sent.map((b) => b.model)).toEqual(["lab-b/flagship"]);
   });
 
-  it("can't have a cap between $0 and $1", async () => {
-    expect((await createKey(post({ name: "Odd", spendCapUsd: 0.5 }, as("stack_me")))).status).toBe(400);
+  it("can't be switched to a stack with paid models in it", async () => {
+    const { key } = await newKey(free);
+    const res = await patch(key.id, { routingMode: "preselected", selectedModels: ["lab-f/gift:free", "lab-b/flagship"] });
+    expect(res.status).toBe(402);
+    expect((await res.json()).error).toMatchObject({ code: "free_key_only", message: expect.stringContaining("lab-b/flagship") });
+    expect((await patch(key.id, { routingMode: "preselected", selectedModels: ["lab-f/gift:free"] })).status).toBe(200);
   });
 });
 
@@ -355,8 +358,8 @@ describe("stack limits", () => {
   });
 
   it("accepts exactly 10, counts repeats once, and refuses an empty change", async () => {
-    const { key } = await newKey({ routingMode: "preselected", selectedModels: ["lab-e/steady", "lab-e/steady"] });
-    expect(key.selectedModels).toEqual(["lab-e/steady"]);
+    const { key } = await newKey({ routingMode: "preselected", selectedModels: ["lab-g/plain"] });
+    expect(await (await patch(key.id, { selectedModels: ["lab-e/steady", "lab-e/steady"] })).json()).toMatchObject({ selectedModels: ["lab-e/steady"] });
     expect((await patch(key.id, { selectedModels: TEN })).status).toBe(200);
     expect((await patch(key.id, {})).status).toBe(400);
     expect((await patch(key.id, { selectedModels: [] })).status).toBe(400);

@@ -16,6 +16,8 @@ import type { KeyStack } from "@/lib/smart-router";
 /* ------------------------------------------------------------------ */
 
 export interface NewApiKey extends KeyStack {
+  /** A UUID, so a payment can name its key before the key exists. */
+  id: string;
   name: string;
   /** Visible start of the key, e.g. "trg_sk_a1b2...". */
   prefix: string;
@@ -28,6 +30,7 @@ export interface NewApiKey extends KeyStack {
 export interface ApiKeyStore {
   /** Every key the wallet has, newest first, revoked ones included. */
   list(wallet: string): Promise<ApiKeyRecord[]>;
+  /** Throws if a key with this id exists. */
   create(wallet: string, key: NewApiKey): Promise<ApiKeyRecord>;
   get(wallet: string, keyId: string): Promise<ApiKeyRecord | null>;
   /** Saves how the key picks its models. Returns null if the wallet has no such key. */

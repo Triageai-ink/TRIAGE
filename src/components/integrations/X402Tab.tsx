@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QUOTE_TTL_SECONDS, buildQuote, newSession, type PayAsset, type X402Session } from "@/lib/x402";
+import { PHASE2_TOKEN_ENABLED } from "@/lib/features";
 import { fetchTestQuote } from "@/lib/api-client";
 import QuoteInspector from "./QuoteInspector";
 import HandshakeTrace from "./HandshakeTrace";
@@ -14,6 +15,7 @@ import HandshakeTrace from "./HandshakeTrace";
  */
 async function quotedSession(): Promise<X402Session> {
   const local = newSession();
+  if (!PHASE2_TOKEN_ENABLED) return local; // the quote API is switched off too
   try {
     const { quote } = await fetchTestQuote("usdc");
     const expiresAt = Math.floor(new Date(quote.expiresAt).getTime() / 1000);
