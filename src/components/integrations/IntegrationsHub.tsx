@@ -95,8 +95,8 @@ export default function IntegrationsHub() {
       ))}
 
       <p className="rt-footnote">
-        Sandbox: API keys come from <code>/api/v1/keys</code> and are test keys kept in server memory (only
-        a hash of each secret is stored). x402 quotes come from <code>/api/v1/x402/test-quote</code>; the
+        API keys are live, and only a hash of each one is stored. The MCP server and x402 payments are still a
+        sandbox: x402 quotes come from <code>/api/v1/x402/test-quote</code>; the
         traces are simulated, with nothing signed or settled on-chain.
       </p>
     </div>

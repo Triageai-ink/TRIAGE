@@ -14,7 +14,6 @@ import type {
   TrapCategory,
   TrapCategoryScores,
 } from "@/types/triage";
-import { KEY_PREFIX, type ApiKeyRecord } from "@/lib/integrations";
 
 /* ------------------------------------------------------------------ */
 /* Anonymised trap cases                                               */
@@ -365,39 +364,3 @@ export const scamSubmissions: ScamTestSubmission[] = [
     rewardTriage: 0,
   },
 ];
-
-/* ------------------------------------------------------------------ */
-/* API keys (sandbox sample rows)                                      */
-/* ------------------------------------------------------------------ */
-
-const HOUR = 3_600_000;
-
-/**
- * SAMPLE DATA: two existing sandbox keys every new owner starts with, dated
- * relative to `now`, so the Integrations key table isn't empty on first
- * visit. They have no secret, so they can't be used for anything.
- */
-export function sampleApiKeys(now: number): ApiKeyRecord[] {
-  return [
-    {
-      id: "key_seed_1",
-      label: "Production agent",
-      prefix: `${KEY_PREFIX}9fQe`,
-      last4: "x2Lm",
-      monthlySpendCapUsd: 500,
-      createdAt: new Date(now - 40 * 24 * HOUR).toISOString(),
-      lastUsedAt: new Date(now - 2 * HOUR).toISOString(),
-      revokedAt: null,
-    },
-    {
-      id: "key_seed_2",
-      label: "Staging",
-      prefix: `${KEY_PREFIX}Tz7K`,
-      last4: "c91B",
-      monthlySpendCapUsd: 50,
-      createdAt: new Date(now - 12 * 24 * HOUR).toISOString(),
-      lastUsedAt: new Date(now - 3 * 24 * HOUR).toISOString(),
-      revokedAt: null,
-    },
-  ];
-}

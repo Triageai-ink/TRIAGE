@@ -17,7 +17,7 @@ beforeEach(() => {
   resetCounters();
   resetCatalogue();
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-22T18:00:00Z") });
-  for (const name of ["OPENROUTER_API_KEY", "DAILY_LIVE_REQUEST_CAP", "KV_REST_API_URL", "KV_REST_API_TOKEN", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"]) {
+  for (const name of ["OPENROUTER_API_KEY", "DAILY_LIVE_REQUEST_CAP", "KV_REST_API_URL", "KV_REST_API_TOKEN", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]) {
     vi.stubEnv(name, "");
   }
 });
@@ -97,6 +97,16 @@ describe("rate limits", () => {
     expect(state(res)).toEqual([String(limit), "0"]);
     expect(res.headers.get("Retry-After")).toBe("60");
     expect((await call("/api/v1/models")).status).toBe(200); // counted apart
+  });
+
+  it("limits the gateway by itself, with errors OpenAI SDKs understand", async () => {
+    const send = () => call("/api/v1/chat/completions", { method: "POST" });
+    await statuses(60, send);
+    const res = await send();
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect((await res.json()).error).toMatchObject({ code: "rate_limited", type: "rate_limit_error", param: null });
+    expect((await call("/api/v1/models")).status).toBe(200);
   });
 
   it("counts each IP separately", async () => {
@@ -219,6 +229,13 @@ describe("GET /health", () => {
     const res = health();
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(await res.json()).toEqual({ ok: true, liveAiConfigured: configured });
+    expect(await res.json()).toEqual({ ok: true, liveAiConfigured: configured, databaseConfigured: false });
+  });
+
+  it("says databaseConfigured only when both Supabase settings are there, and never returns them", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://db.test");
+    expect((await health().json()).databaseConfigured).toBe(false);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "sb_secret_x");
+    expect(await health().json()).toEqual({ ok: true, liveAiConfigured: false, databaseConfigured: true });
   });
 });

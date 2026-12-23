@@ -1,16 +1,17 @@
 /**
  * Integrations Hub: endpoints, code snippets, MCP config and API-key helpers.
- *
- * SANDBOX: the hosts below use the reserved .example domain until TRIAGE is
- * deployed. Change them here and every snippet and config follows.
+ * Change a host here and every snippet and config follows.
  */
 import { z } from "zod";
 import { LEADERBOARD_ENABLED } from "@/lib/features";
 
-export const API_BASE_URL = "https://api.triage.example/v1";
+export const API_BASE_URL = "https://triage-two-eta.vercel.app/api/v1";
+/** SANDBOX: there is no MCP server yet, so this uses the reserved .example domain. */
 export const MCP_SERVER_URL = "https://mcp.triage.example/mcp";
 /** Router model id: lets TRIAGE pick the model per request. */
 export const ROUTER_MODEL = "triage/auto";
+/** Shown wherever a specific model is used as the example. */
+export const EXAMPLE_MODEL = "openai/gpt-4o-mini";
 
 /* ------------------------------------------------------------------ */
 /* Quickstart                                                          */
@@ -34,46 +35,70 @@ export type PolicyHeaderValue = (typeof POLICY_HEADER_VALUES)[number]["value"];
 
 const SAMPLE_PROMPT = "Is it safe to approve this token for the presale?";
 
-/** OpenAI-compatible POST /v1/chat/completions call, optionally with X-Triage-Policy. */
+/** One Triage key, used first with the router and then with a model picked by name. */
 export function quickstartSnippet(lang: QuickstartLang, policy: PolicyHeaderValue | null): string {
   switch (lang) {
     case "typescript":
       return `import OpenAI from "openai";
 
 const client = new OpenAI({
-  apiKey: process.env.TRIAGE_API_KEY,
+  apiKey: process.env.TRIAGE_API_KEY, // your trg_sk_... key
   baseURL: "${API_BASE_URL}",${policy ? `\n  defaultHeaders: { "X-Triage-Policy": "${policy}" },` : ""}
 });
 
-const completion = await client.chat.completions.create({
+// Auto-Pilot: Triage picks the best model for each prompt
+const auto = await client.chat.completions.create({
   model: "${ROUTER_MODEL}",
   messages: [{ role: "user", content: "${SAMPLE_PROMPT}" }],
 });
+console.log(auto.model, auto.choices[0].message.content);
 
-console.log(completion.choices[0].message.content);
+// Same key, any specific model
+const direct = await client.chat.completions.create({
+  model: "${EXAMPLE_MODEL}",
+  messages: [{ role: "user", content: "${SAMPLE_PROMPT}" }],
+});
+console.log(direct.choices[0].message.content);
 `;
     case "python":
       return `import os
 from openai import OpenAI
 
 client = OpenAI(
-    api_key=os.environ["TRIAGE_API_KEY"],
+    api_key=os.environ["TRIAGE_API_KEY"],  # your trg_sk_... key
     base_url="${API_BASE_URL}",${policy ? `\n    default_headers={"X-Triage-Policy": "${policy}"},` : ""}
 )
 
-completion = client.chat.completions.create(
+# Auto-Pilot: Triage picks the best model for each prompt
+auto = client.chat.completions.create(
     model="${ROUTER_MODEL}",
     messages=[{"role": "user", "content": "${SAMPLE_PROMPT}"}],
 )
+print(auto.model, auto.choices[0].message.content)
 
-print(completion.choices[0].message.content)
+# Same key, any specific model
+direct = client.chat.completions.create(
+    model="${EXAMPLE_MODEL}",
+    messages=[{"role": "user", "content": "${SAMPLE_PROMPT}"}],
+)
+print(direct.choices[0].message.content)
 `;
     case "curl":
-      return `curl ${API_BASE_URL}/chat/completions \\
+      return `# Auto-Pilot: Triage picks the best model for each prompt
+curl ${API_BASE_URL}/chat/completions \\
   -H "Authorization: Bearer $TRIAGE_API_KEY" \\
   -H "Content-Type: application/json" \\${policy ? `\n  -H "X-Triage-Policy: ${policy}" \\` : ""}
   -d '{
     "model": "${ROUTER_MODEL}",
+    "messages": [{"role": "user", "content": "${SAMPLE_PROMPT}"}]
+  }'
+
+# Same key, any specific model
+curl ${API_BASE_URL}/chat/completions \\
+  -H "Authorization: Bearer $TRIAGE_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "${EXAMPLE_MODEL}",
     "messages": [{"role": "user", "content": "${SAMPLE_PROMPT}"}]
   }'
 `;
@@ -173,24 +198,28 @@ export const MCP_TOOLS: { name: string; args: string; description: string }[] = 
 ];
 
 /* ------------------------------------------------------------------ */
-/* API keys (simulated)                                                */
+/* API keys                                                            */
 /* ------------------------------------------------------------------ */
 
-export const KEY_PREFIX = "trg_sk_test_";
+export const KEY_PREFIX = "trg_sk_";
+/** A whole key: the prefix and 32 hex characters. */
+export const API_KEY_RE = /^trg_sk_[0-9a-f]{32}$/;
 export const MAX_ACTIVE_KEYS = 5;
+export const DEFAULT_SPEND_CAP = 5;
 export const MAX_SPEND_CAP = 10_000;
 
 export interface ApiKeyRecord {
   id: string;
-  label: string;
-  /** Visible start of the key, e.g. "trg_sk_test_9fQe". */
+  name: string;
+  /** Visible start of the key, e.g. "trg_sk_a1b2...". */
   prefix: string;
-  /** Last four characters, for telling keys apart. */
-  last4: string;
-  monthlySpendCapUsd: number;
+  /** Total the key may spend. It doesn't reset. */
+  spendCapUsd: number;
+  spentUsd: number;
+  requestCount: number;
+  revoked: boolean;
   createdAt: string;
   lastUsedAt: string | null;
-  revokedAt: string | null;
 }
 
 /** Body of GET /api/v1/keys. */
@@ -198,6 +227,8 @@ export interface ListKeysResponse {
   keys: ApiKeyRecord[];
   activeCount: number;
   maxActiveKeys: number;
+  /** False while keys are only kept in server memory (no database set up). */
+  persistent: boolean;
 }
 
 /** Body of POST /api/v1/keys. `secret` is shown this once and never again. */
@@ -207,17 +238,17 @@ export interface CreateKeyResponse {
 }
 
 export const createKeySchema = z.object({
-  label: z
-    .string()
+  name: z
+    .string({ error: "Give the key a name." })
     .trim()
-    .min(1, "Give the key a label.")
-    .max(40, "Keep the label to 40 characters or fewer.")
+    .min(1, "Give the key a name.")
+    .max(40, "Keep the name to 40 characters or fewer.")
     .regex(/^[\w .\-]+$/, "Use letters, numbers, spaces, dots, dashes or underscores."),
-  monthlySpendCapUsd: z
+  spendCapUsd: z
     .string()
     .trim()
-    .min(1, "Set a monthly spend cap.")
-    .regex(/^\d+(\.\d{1,2})?$/, "Enter an amount in dollars, like 250 or 99.50.")
+    .min(1, "Set a spend cap.")
+    .regex(/^\d+(\.\d{1,2})?$/, "Enter an amount in dollars, like 5 or 99.50.")
     .transform(Number)
     .pipe(
       z
@@ -226,29 +257,6 @@ export const createKeySchema = z.object({
         .max(MAX_SPEND_CAP, `The cap can be at most $${MAX_SPEND_CAP.toLocaleString("en-US")}.`),
     ),
 });
-export type CreateKeyInput = z.input<typeof createKeySchema>;
-
-const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-
-/** A random sandbox secret; generated in the browser and never sent anywhere. */
-export function generateSecret(length = 32): string {
-  // 248 is the largest multiple of 62 that fits in a byte: bytes at or above
-  // it are discarded so every character is equally likely.
-  let out = "";
-  const bytes = new Uint8Array(length * 2);
-  while (out.length < length) {
-    crypto.getRandomValues(bytes);
-    for (const b of bytes) {
-      if (b < 248) out += BASE62[b % 62];
-      if (out.length === length) break;
-    }
-  }
-  return KEY_PREFIX + out;
-}
-
-export function maskKey(k: Pick<ApiKeyRecord, "prefix" | "last4">): string {
-  return `${k.prefix}••••••••${k.last4}`;
-}
 
 export function formatCap(usd: number): string {
   return `$${usd.toLocaleString("en-US", { minimumFractionDigits: usd % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;

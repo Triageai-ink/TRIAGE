@@ -84,10 +84,10 @@ const OWNER_STORAGE_KEY = "triage:owner-id";
 let fallbackOwnerId: string | undefined;
 
 /**
- * SANDBOX stand-in for sign-in: a random owner id kept in this browser, so
- * its keys survive a reload. Replaced by real accounts before launch.
+ * Stand-in for sign-in: a random owner id kept in this browser, so its keys
+ * survive a reload. Clearing the browser's data loses the list, not the keys.
  */
-export function sandboxOwnerId(): string {
+export function browserOwnerId(): string {
   try {
     const saved = window.localStorage.getItem(OWNER_STORAGE_KEY);
     if (saved && /^[A-Za-z0-9_-]{8,64}$/.test(saved)) return saved;
@@ -100,14 +100,14 @@ export function sandboxOwnerId(): string {
   }
 }
 
-const owner = () => ({ "X-Triage-Owner": sandboxOwnerId() });
+const owner = () => ({ "X-Triage-Owner": browserOwnerId() });
 
 export function listKeys(): Promise<ListKeysResponse> {
   return request("/keys", { headers: owner() });
 }
 
-export function createKey(label: string, monthlySpendCapUsd: number): Promise<CreateKeyResponse> {
-  return request("/keys", { ...json("POST", { label, monthlySpendCapUsd }), headers: owner() });
+export function createKey(name: string, spendCapUsd: number): Promise<CreateKeyResponse> {
+  return request("/keys", { ...json("POST", { name, spendCapUsd }), headers: owner() });
 }
 
 export function revokeKey(id: string): Promise<ApiKeyRecord> {

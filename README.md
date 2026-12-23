@@ -21,7 +21,7 @@ npm run dev
 | `/` | Landing: logo intro → welcome (ENTER) → main screen. The intro plays once per browser session; `/#welcome` and `/#main` link straight to a screen. |
 | `/leaderboard` | *Off by default, see [Launch switches](#launch-switches).* Crypto Trap Leaderboard. Filters, search, sort and the open model live in the URL (`?category=&q=&sort=&dir=&model=`), so any view can be shared. |
 | `/playground` | Smart Router Playground: starter prompts, policy / $TRIAGE discount / failover controls, routing-decision inspector and streamed response. Runs are simulated by default (10 per session); **Run Live Prompt** sends the prompt to a real model, with an optional key of your own; `?model=<id>` from the leaderboard shows a comparison banner. |
-| `/integrations` | Integrations Hub, tabs synced to `?tab=api\|mcp\|x402`: OpenAI-compatible quickstart (TypeScript, Python, cURL) and a simulated API-key manager; MCP config builder for Cursor, Claude Desktop or a custom agent; and an x402 handshake inspector (USDC on Base or $TRIAGE). Keys and payment traces are simulated in the browser. |
+| `/integrations` | Integrations Hub, tabs synced to `?tab=api\|mcp\|x402`: OpenAI-compatible quickstart (TypeScript, Python, cURL) and a live API-key manager; MCP config builder for Cursor, Claude Desktop or a custom agent; and an x402 handshake inspector (USDC on Base or $TRIAGE). MCP and payment traces are still simulated. |
 | `/token` | *Off by default, see [Launch switches](#launch-switches).* $TRIAGE token page: wallet status and discount tier (25% Starter, 30% Builder, 35% Scale), a savings calculator that works without a wallet, and a scam-test submission form with a Submissions & Rewards table and simulated claims. Balances, thresholds, submissions and claims are sandbox data. |
 
 ## Launch switches
@@ -43,15 +43,30 @@ Everything works without a key: live requests then get a sandbox reply. To turn 
 | --- | --- |
 | `GET /api/v1/models` | Every OpenRouter model with provider, pricing, context length and a `fast` or `reasoning` tier. Filters: `?search=`, `?provider=`, `?tier=`. Cached for an hour; falls back to the last good list, then to the built-in models. |
 | `POST /api/v1/router/execute` | `{ prompt, mode: "auto" \| "manual", model?, byokKey?, byokProvider?, policyId? }` → `{ reply, modelUsed, fallbackUsed, note?, routeDecision, live }`. Blocks wallet secrets, picks a model, and moves to a backup if one fails. If the server's key is out of credit, a free model answers and `note` says so; a user's own key never falls back that way. |
-| `GET /api/v1/health` | `{ ok: true, liveAiConfigured }`. Says whether the server has an OpenRouter key, never what it is. |
+| `POST /api/v1/chat/completions` | The OpenAI-compatible gateway, see [Triage API keys](#triage-api-keys). |
+| `GET /api/v1/health` | `{ ok: true, liveAiConfigured, databaseConfigured }`. Says whether the server has an OpenRouter key and Supabase settings, never what they are. |
 
 - `src/server/secret-shield.ts`: refuses prompts that look like they contain a seed phrase or private key (EVM, Bitcoin, Solana, extended keys and labelled secrets). A 64-hex transaction hash or checksum is allowed when the words next to it say what it is. `/router/simulate` uses it as well. Call it in any new route that sends text to an AI provider or publishes it. Scam-test submissions use it too, because they're listed publicly.
 - `src/server/models.ts`: the live catalogue, the names used to call each leaderboard model (`MODEL_NAMES`), and the free models to prefer when credit runs out (`PREFERRED_FREE`).
+- `src/server/gateway.ts`: model choice and cost for `/chat/completions`. `src/server/supabase.ts`: the Supabase REST client.
 - `src/server/live-router.ts`, `src/server/providers.ts`: picking, calling and failing over between models. A user's own key and prompt are never stored or logged.
+
+### Triage API keys
+
+One `trg_sk_...` key, created on `/integrations`, works with any OpenAI SDK at `https://triage-two-eta.vercel.app/api/v1`.
+
+- **Model**: `triage/auto`, `auto` or none lets the router choose (optional `X-Triage-Policy: lowest-cost | balanced | max-security`). Any OpenRouter id runs exactly that model, with no backup.
+- **Zero-Log mode**: with an `X-OpenRouter-Key` header the request runs on the user's own OpenRouter key. No usage log is written and nothing is added to the key's spend; only its request count and last-used time change.
+- **Limits**: 60 requests a minute per key and per IP address, and the site-wide daily cap below. On the server's key, answers stop at 4,096 tokens and messages at 200,000 characters.
+- **Spend cap**: a lifetime total, checked before each request, so requests already running can take a key slightly past it.
+- **Streaming**: `stream: true` works, but the answer arrives in one piece.
+- **Errors** use OpenAI's format: 401 missing, invalid or revoked key; 402 spend cap reached; 400 `secret_detected`.
+
+Keys and usage metadata are saved in Supabase (`triage_api_keys`, `triage_usage_logs`) when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set, and in server memory otherwise. Prompts and answers are never saved. There are no accounts yet: each browser has a random owner id, and `triage_api_keys.id` must be a `uuid` (or text) column because the owner is encoded in it (`src/server/db/supabase.ts`).
 
 ### Limits
 
-- **Per IP address** (`src/proxy.ts`): 10 requests a minute to `POST /api/v1/router/execute`, 60 a minute to `POST /api/v1/router/simulate`, and 60 a minute to all other `/api/v1` routes together. Every answer has `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers. Beyond that the answer is HTTP 429 with a `Retry-After` header.
+- **Per IP address** (`src/proxy.ts`): 10 requests a minute to `POST /api/v1/router/execute`, 60 a minute to `POST /api/v1/router/simulate`, 60 a minute to `POST /api/v1/chat/completions`, and 60 a minute to all other `/api/v1` routes together. Every answer has `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers. Beyond that the answer is HTTP 429 with a `Retry-After` header.
 - **Site-wide** (`src/server/daily-cap.ts`): `DAILY_LIVE_REQUEST_CAP` requests a day on the server's key (default 200, resets at midnight UTC, `0` turns them off). Requests with a user's own key don't count. One request can try up to three models if the first ones fail, plus three free ones if credit runs out.
 
 **Before going public on Vercel:**
@@ -69,7 +84,7 @@ Everything works without a key: live requests then get a sandbox reply. To turn 
 - `src/components/leaderboard/`: header & freshness badge, filter bar, sortable table, detail drawer.
 - `src/lib/router-sim.ts`: **simulated** Smart Router (classification, model selection, cost, latency, failover). Takes a `RouterSimulateRequest` and returns a `RouteDecision`, the shapes `POST /api/v1/router/simulate` will use in Step 6.
 - `src/lib/router-mock.ts`: starter prompts and sample responses.
-- `src/lib/integrations.ts`: API/MCP hosts (sandbox `.example` domains, change them here), quickstart snippets, MCP config builder, MCP tool list, and the zod schema for new API keys.
+- `src/lib/integrations.ts`: API/MCP hosts (the MCP one is still a sandbox `.example` domain), quickstart snippets, MCP config builder, MCP tool list, and the zod schema for new API keys.
 - `src/lib/x402.ts`: **simulated** x402 flow on Base (`eip155:8453`): `X402Quote`, the base64 `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` payloads and the EIP-3009 typed data. The $TRIAGE token address and price are placeholders.
 - `src/lib/wallet.ts`: wagmi + viem config for Base (`eip155:8453`) and Ethereum. Browser wallets (MetaMask, Coinbase Wallet, Rabby…) are found via EIP-6963, with an injected fallback; no WalletConnect, so no projectId. Also wallet error messages for people.
 - `src/lib/demo-wallet.ts`: the **Demo Wallet** connector, a simulated public address for trying connected states without an extension. No keys, no signing.

@@ -54,18 +54,18 @@ describe("existing routes", () => {
     const { activeCount } = await (await listKeys(get("", mine))).json();
     const made = [];
     for (let i = activeCount; i < 5; i++) {
-      const res = await createKey(post({ label: `Key ${i}`, monthlySpendCapUsd: 50 }, mine));
+      const res = await createKey(post({ name: `Key ${i}`, spendCapUsd: 50 }, mine));
       expect(res.status).toBe(201);
       made.push(await res.json());
     }
-    expect((await createKey(post({ label: "One more", monthlySpendCapUsd: 50 }, mine))).status).toBe(409);
+    expect((await createKey(post({ name: "One more", spendCapUsd: 50 }, mine))).status).toBe(409);
     const after = await (await listKeys(get("", mine))).json();
     expect(after.activeCount).toBe(5);
     expect(JSON.stringify(after)).not.toContain("secret");
     const id = after.keys[0].id;
     expect((await getKey(get("", other), ctx(id))).status).toBe(404);
     expect((await revokeKey(get("", other), ctx(id))).status).toBe(404);
-    expect((await (await revokeKey(get("", mine), ctx(id))).json()).revokedAt).toBeTruthy();
+    expect((await (await revokeKey(get("", mine), ctx(id))).json()).revoked).toBe(true);
   });
 
   it("/bounties and /token/tier: submit, claim once, credit the balance", async () => {

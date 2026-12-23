@@ -2,9 +2,8 @@
  * The storage contract every backend store must follow.
  *
  * Routes only talk to these interfaces (through `db` in ./index.ts), never to
- * a particular storage engine. Today ./memory.ts implements them in server
- * memory; a Postgres (or other) version just needs to implement the same
- * methods. Every method is async so a real database fits without changes.
+ * a particular storage engine. ./memory.ts implements all of them in server
+ * memory; ./supabase.ts implements API keys and usage logs in Postgres.
  */
 import type { ScamTestSubmission, SubmissionStatus } from "@/types/triage";
 import type { ApiKeyRecord } from "@/lib/integrations";
@@ -14,9 +13,12 @@ import type { ApiKeyRecord } from "@/lib/integrations";
 /* ------------------------------------------------------------------ */
 
 export interface NewApiKey {
-  record: ApiKeyRecord;
-  /** SHA-256 of the full secret. The secret itself is never stored. */
-  secretHash: string;
+  name: string;
+  /** Visible start of the key, e.g. "trg_sk_a1b2...". */
+  prefix: string;
+  /** SHA-256 of the full key. The key itself is never stored. */
+  hash: string;
+  spendCapUsd: number;
 }
 
 export interface ApiKeyStore {
@@ -25,7 +27,31 @@ export interface ApiKeyStore {
   create(ownerId: string, key: NewApiKey): Promise<ApiKeyRecord>;
   get(ownerId: string, keyId: string): Promise<ApiKeyRecord | null>;
   /** Marks the key revoked. Returns null if the owner has no such key. */
-  revoke(ownerId: string, keyId: string, at: string): Promise<ApiKeyRecord | null>;
+  revoke(ownerId: string, keyId: string): Promise<ApiKeyRecord | null>;
+  /** For the gateway: whichever owner's key has this hash, revoked or not. */
+  findByHash(hash: string): Promise<ApiKeyRecord | null>;
+  /** Counts one request and adds its cost, safely if several finish at once. */
+  addUsage(keyId: string, costUsd: number, at: string): Promise<void>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Gateway usage logs                                                  */
+/* ------------------------------------------------------------------ */
+
+/** Metadata only. Never add a field for prompt or response text. */
+export interface UsageLog {
+  apiKeyId: string;
+  requestedModel: string;
+  routedModel: string;
+  tier: string;
+  promptTokens: number;
+  completionTokens: number;
+  estimatedCostUsd: number;
+  status: "success" | "error";
+}
+
+export interface UsageLogStore {
+  add(log: UsageLog): Promise<void>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -70,6 +96,7 @@ export interface RewardStore {
 
 export interface Database {
   apiKeys: ApiKeyStore;
+  usageLogs: UsageLogStore;
   submissions: SubmissionStore;
   rewards: RewardStore;
 }
