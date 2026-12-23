@@ -504,10 +504,6 @@
 .ig-pay--free strong { color: var(--text); font-size: 16px; font-weight: 600; }
 .ig-pay__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .ig-pay__title { margin: 0; color: var(--text); font-size: 16px; font-weight: 600; }
-.ig-pay__packs { display: flex; gap: 8px; }
-.ig-pay__pack { padding: 8px 18px; cursor: pointer; font-variant-numeric: tabular-nums; }
-.ig-pay__pack:has(:focus-visible) { outline: 2px solid var(--violet-bright); outline-offset: 2px; }
-.ig-pay__pack:has(:disabled) { cursor: progress; }
 .ig-pay__lines { display: grid; gap: 8px; margin: 16px 0 0; font-size: 14px; }
 .ig-pay__lines > div { display: flex; justify-content: space-between; gap: 16px; }
 .ig-pay__lines dt { color: var(--muted); }

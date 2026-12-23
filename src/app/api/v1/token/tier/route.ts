@@ -8,15 +8,18 @@
  * sandbox value the /token page shows, plus any bounty rewards the wallet
  * has claimed. At launch, swap simulatedBalance() for an on-chain read and
  * set `simulated` to false.
+ *
+ * Answers 404 unless NEXT_PUBLIC_ENABLE_PHASE2_TOKEN is "true".
  */
 import { NextResponse } from "next/server";
 import { getAddress, isAddress } from "viem";
 import { nextTier, simulatedBalance, tierForBalance, type TokenTierResponse } from "@/lib/token";
 import { DEMO_ADDRESS } from "@/lib/demo-wallet";
-import { apiError } from "@/lib/api";
+import { apiError, whenEnabled } from "@/lib/api";
+import { PHASE2_TOKEN_ENABLED } from "@/lib/features";
 import { db } from "@/server/db";
 
-export async function GET(req: Request) {
+async function get(req: Request) {
   const raw = new URL(req.url).searchParams.get("address")?.trim();
   if (!raw) {
     return apiError(400, "invalid_request", "Add the wallet address, e.g. ?address=0x….", [
@@ -48,3 +51,5 @@ export async function GET(req: Request) {
     headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" },
   });
 }
+
+export const GET = whenEnabled(PHASE2_TOKEN_ENABLED, get);

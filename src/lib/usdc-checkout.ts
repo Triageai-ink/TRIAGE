@@ -1,12 +1,13 @@
 /**
  * Paying for a key from the browser: one USDC transfer on Base, sent by the
  * user's own wallet with eth_sendTransaction. The server checks it afterwards
- * (POST /api/v1/payments/record).
+ * (POST /api/v1/keys) before it makes the key.
  */
 import { decodeFunctionResult, encodeFunctionData, erc20Abi, numberToHex, type Address, type Hex } from "viem";
 import { base } from "viem/chains";
-import { ApiClientError, recordPayment } from "@/lib/api-client";
-import { PAYMENT_PENDING, USDC_ADDRESS, formatDollars, usdcTransferData, type CreditPack, type PaymentQuote } from "@/lib/payments";
+import { ApiClientError, createKey } from "@/lib/api-client";
+import { PAYMENT_PENDING, USDC_ADDRESS, formatDollars, usdcTransferData, type PaymentQuote } from "@/lib/payments";
+import type { CreateKeyResponse } from "@/lib/integrations";
 import { walletErrorCodes } from "@/lib/wallet";
 
 /** The part of EIP-1193 used here. */
@@ -20,7 +21,7 @@ export class CheckoutError extends Error {}
 const BASE_HEX = numberToHex(base.id);
 const RECEIPT_EVERY_MS = 2_000;
 const RECEIPT_WAIT_MS = 180_000;
-const RECORD_ATTEMPTS = 8;
+const CREATE_ATTEMPTS = 8;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -75,7 +76,7 @@ export async function sendUsdc(wallet: WalletProvider, p: { from: string; treasu
   await ensureBase(wallet);
   const balance = await usdcBalance(wallet, from);
   if (balance !== null && balance < p.quote.atomic) {
-    const have = formatDollars(Math.floor(Number(balance) / 10_000) / 100);
+    const have = formatDollars(Number(balance) / 1e6);
     throw new CheckoutError(`You need ${formatDollars(p.quote.totalUsd)} USDC on Base, and this wallet has ${have}. Nothing was charged.`);
   }
   const hash = await wallet.request({
@@ -100,14 +101,16 @@ export async function waitForPayment(wallet: WalletProvider, txHash: Hex): Promi
   }
 }
 
-/** Saves the payment, waiting for the server's Base node to catch up with the wallet's. */
-export async function recordWithRetry(p: Required<PendingPayment>, waitMs = 3_000) {
+/** Makes a paid key, waiting for the server's Base node to catch up with the wallet's. */
+export async function createPaidKey(body: Parameters<typeof createKey>[0] & { txHash: Hex }, waitMs = 3_000): Promise<CreateKeyResponse> {
   for (let i = 1; ; i++) {
     try {
-      return await recordPayment(p);
+      const made = await createKey(body);
+      if ("quote" in made) throw new CheckoutError("The server didn’t see your payment. Try again; you won’t be charged twice.");
+      return made;
     } catch (err) {
       const again = err instanceof ApiClientError && (err.code === PAYMENT_PENDING || err.status === 0 || err.status >= 500);
-      if (!again || i >= RECORD_ATTEMPTS) throw err;
+      if (!again || i >= CREATE_ATTEMPTS) throw err;
       await sleep(waitMs);
     }
   }
@@ -120,9 +123,8 @@ export async function recordWithRetry(p: Required<PendingPayment>, waitMs = 3_00
 /** Kept in this browser from the moment the wallet sends it, so closing the page can't lose a payment. */
 export interface PendingPayment {
   txHash: Hex;
-  creditUsd: CreditPack;
-  /** Set once the key it paid for exists; only saving the payment is left then. */
-  apiKeyId?: string;
+  /** What was sent, fee included. */
+  totalUsd: number;
 }
 
 const storeKey = (owner: string) => `triage:payments:${owner.toLowerCase()}`;
@@ -131,7 +133,7 @@ export function pendingPayments(owner: string | null): PendingPayment[] {
   if (!owner) return [];
   try {
     const value: unknown = JSON.parse(window.localStorage.getItem(storeKey(owner)) ?? "[]");
-    return Array.isArray(value) ? value : [];
+    return Array.isArray(value) ? value.filter((p) => typeof p?.txHash === "string" && typeof p.totalUsd === "number") : [];
   } catch {
     return [];
   }

@@ -19,6 +19,7 @@ import { stackShape } from "@/lib/smart-router";
 import { requireWallet } from "@/server/auth";
 import { db } from "@/server/db";
 import { resolveStack } from "@/server/key-stack";
+import { getCatalogue, isFreeModel } from "@/server/models";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -52,6 +53,13 @@ export async function PATCH(req: Request, { params }: Ctx) {
     if (current.revoked) return apiError(409, "key_revoked", "This key was revoked, so it can't be changed.");
     const resolved = await resolveStack(parsed.data, current);
     if ("response" in resolved) return resolved.response;
+    // A free key's stack may only name free models; the gateway wouldn't run the others.
+    const { routingMode, selectedModels } = resolved.stack;
+    if (current.spendCapUsd === 0 && routingMode === "preselected") {
+      const catalogue = await getCatalogue();
+      const paid = selectedModels.filter((m) => !isFreeModel(catalogue, m));
+      if (paid.length) return apiError(402, "free_key_only", `This is a free key, so it only takes free models. These cost money: ${paid.join(", ")}. Create a paid key to use them.`);
+    }
     const key = await db.apiKeys.updateStack(owner.wallet, id, resolved.stack);
     return key ? NextResponse.json(key, { headers: { "Cache-Control": "no-store" } }) : notFound();
   } catch (err) {

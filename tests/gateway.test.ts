@@ -4,12 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OPTIONS, POST as complete, HOSTED_INPUT_MAX, KEY_LIMIT } from "@/app/api/v1/chat/completions/route";
 import { DELETE as revokeKey } from "@/app/api/v1/keys/[id]/route";
 import { GET as listKeys, POST as createKey } from "@/app/api/v1/keys/route";
-import { API_BASE_URL, QUICKSTART_LANGS, quickstartSnippet, type CreateKeyResponse } from "@/lib/integrations";
+import { API_BASE_URL, QUICKSTART_LANGS, quickstartSnippet } from "@/lib/integrations";
 import { resetCounters } from "@/server/counters";
 import { db } from "@/server/db";
 import { resetCatalogue } from "@/server/models";
 import { supabaseHeaders } from "@/server/supabase";
-import { get, json, mockProviders, post, signedIn, wallet, type SentRequest } from "./helpers";
+import { get, json, mintKey, mockProviders, post, signedIn, wallet, type SentRequest } from "./helpers";
 
 const DB_KEY = "sb_secret_service";
 const OWN = "sk-or-v1-users-own-key";
@@ -94,11 +94,7 @@ afterEach(() => {
 
 const as = (id: string) => signedIn(wallet(id));
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
-async function newKey(body: object = {}, owner = "gateway_1"): Promise<CreateKeyResponse> {
-  const res = await createKey(post({ name: "Bot", ...body }, as(owner)));
-  expect(res.status).toBe(201);
-  return res.json();
-}
+const newKey = (stack: Parameters<typeof mintKey>[1] = {}, owner = "gateway_1") => mintKey(wallet(owner), stack);
 async function chat(token: string | null, body: object = {}, headers: Record<string, string> = {}) {
   const auth: Record<string, string> = token === null ? {} : { Authorization: `Bearer ${token}` };
   const res = await complete(post({ messages: [{ role: "user", content: PROMPT }], ...body }, { ...auth, ...headers }));
@@ -128,9 +124,9 @@ describe.each(["supabase", "memory"])("API keys in %s", (store) => {
 
   it("are created, listed, kept apart by wallet, and revoked", async () => {
     const [me, other] = [`${store}_me`, `${store}_other`];
-    const { key, secret } = await newKey({}, me);
+    const { key, secret } = await (await createKey(post({ name: "Bot", filters: ["free"] }, as(me)))).json();
     expect(secret).toMatch(/^trg_sk_[0-9a-f]{32}$/);
-    expect(key).toMatchObject({ name: "Bot", prefix: `${secret.slice(0, 11)}...`, spendCapUsd: 5, spentUsd: 0, revoked: false });
+    expect(key).toMatchObject({ name: "Bot", prefix: `${secret.slice(0, 11)}...`, spendCapUsd: 0, spentUsd: 0, revoked: false });
     await newKey({ spendCapUsd: 20 }, other);
 
     const listed = await (await listKeys(get("", as(me)))).text();
@@ -151,14 +147,16 @@ describe.each(["supabase", "memory"])("API keys in %s", (store) => {
 
 describe("key storage", () => {
   it("saves only the hash of the key, with a UUID and the owner's lowercase wallet", async () => {
-    const { secret } = await newKey();
-    expect(supa.tables.triage_api_keys[0]).toMatchObject({ owner_wallet: wallet("gateway_1"), key_hash: sha256(secret), spend_cap_usd: 5, revoked: false });
+    const { secret } = await (await createKey(post({ name: "Bot", filters: ["free"] }, as("gateway_1")))).json();
+    expect(supa.tables.triage_api_keys[0]).toMatchObject({ owner_wallet: wallet("gateway_1"), key_hash: sha256(secret), spend_cap_usd: 0, revoked: false });
     expect(supa.tables.triage_api_keys[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(JSON.stringify([supa.tables, supa.calls])).not.toContain(secret);
   });
 
-  it("rejects a misspelled cap instead of using the default", async () => {
-    expect((await createKey(post({ name: "Bot", spend_cap: 1 }, as("gateway_1")))).status).toBe(400);
+  it("refuses a cap or price chosen by the caller", async () => {
+    for (const extra of [{ spendCapUsd: 0 }, { spendCapUsd: 5000 }, { spend_cap_usd: 1 }, { totalUsd: 0 }]) {
+      expect((await createKey(post({ name: "Bot", filters: ["free"], ...extra }, as("gateway_1")))).status).toBe(400);
+    }
   });
 
   it("answers 503 without details when Supabase is down", async () => {

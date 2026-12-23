@@ -14,7 +14,7 @@ import { POST as simulate } from "@/app/api/v1/router/simulate/route";
 import { signInMessage } from "@/lib/auth";
 import { createSession, isNonceValid, NONCE_TTL_MS, SESSION_COOKIE, SESSION_TTL_MS } from "@/server/auth";
 import { resetCounters } from "@/server/counters";
-import { get, mockProviders, post, signedIn } from "./helpers";
+import { get, mintKey, mockProviders, post, signedIn } from "./helpers";
 
 type Account = ReturnType<typeof privateKeyToAccount>;
 const ORIGIN = "http://localhost";
@@ -187,7 +187,7 @@ describe("keys per wallet", () => {
   it("wallet A can't see or revoke wallet B's key, and B's key works without a cookie", async () => {
     const [accountA, accountB] = [newAccount(), newAccount()];
     const [a, b] = [await login(accountA), await login(accountB)];
-    const { key, secret } = await (await createKey(post({ name: "Bot" }, b))).json();
+    const { key, secret } = await mintKey(accountB.address.toLowerCase());
 
     expect((await (await listKeys(get("", a))).json()).keys).toEqual([]);
     expect((await getKey(get("", a), ctx(key.id))).status).toBe(404);

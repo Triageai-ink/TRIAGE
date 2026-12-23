@@ -104,9 +104,11 @@ describe("/integrations", () => {
 describe("/docs", () => {
   it("has every section and the fee table", () => {
     const out = text(page("/docs", DocsPage));
-    for (const t of ["How Triage Works", "488 models", "API Reference", "POST /api/v1/chat/completions", "Security & Wallet Shield", "SHA-256", "Payments & Fees", "$27.50", "Terms of Service", "Privacy Policy", "Non-Custodial & Crypto Risk Disclaimer"]) {
+    for (const t of ["How Triage Works", "480+ models", "API Reference", "POST /api/v1/chat/completions", "Security & Wallet Shield", "SHA-256", "Payments & Fees", "$8.80", "Terms of Service", "Privacy Policy", "Non-Custodial & Crypto Risk Disclaimer"]) {
       expect(out).toContain(t);
     }
+    expect(out).toContain("Subtotal, the key’s usage allowance $8.00 Routing fee (10%) $0.80 Total due (USDC on Base) $8.80");
+    expect(out).not.toMatch(/\b488\b|\$10\b|\$25\b/);
   });
 });
 

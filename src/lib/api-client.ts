@@ -17,7 +17,7 @@ import type {
 } from "@/types/triage";
 import type { ApiKeyRecord, CreateKeyResponse, ListKeysResponse } from "@/lib/integrations";
 import type { KeyStack, RecommendRequest, RecommendResponse } from "@/lib/smart-router";
-import type { RecordPaymentRequest, RecordPaymentResponse } from "@/lib/payments";
+import type { PaymentRequiredResponse } from "@/lib/payments";
 import type { TokenTierResponse } from "@/lib/token";
 import type { PayAsset } from "@/lib/x402";
 import { WALLET_REQUIRED, type NonceResponse, type SessionResponse, type VerifyRequest } from "@/lib/auth";
@@ -105,8 +105,9 @@ export function listKeys(): Promise<ListKeysResponse> {
   return request("/keys");
 }
 
-export function createKey(body: { name: string; spendCapUsd: number } & Partial<KeyStack>): Promise<CreateKeyResponse> {
-  return request("/keys", json("POST", body));
+/** Paid models need `txHash`. Without it the answer is the price to pay (HTTP 402), and no key is made. */
+export function createKey(body: { name: string; txHash?: string } & Partial<KeyStack>): Promise<CreateKeyResponse | PaymentRequiredResponse> {
+  return request("/keys", json("POST", body), [402]);
 }
 
 /** Changes which models a key uses. The key itself stays the same. */
@@ -116,11 +117,6 @@ export function updateKeyStack(id: string, stack: Partial<KeyStack>): Promise<Ap
 
 export function revokeKey(id: string): Promise<ApiKeyRecord> {
   return request(`/keys/${encodeURIComponent(id)}`, { method: "DELETE" });
-}
-
-/** Saves a USDC payment for a key, once the server has checked it on Base. Safe to repeat. */
-export function recordPayment(body: RecordPaymentRequest): Promise<RecordPaymentResponse> {
-  return request("/payments/record", json("POST", body));
 }
 
 /* ------------------------------------------------------------------ */

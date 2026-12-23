@@ -9,13 +9,16 @@
  * estimate. They're publicly listed, so text that looks like a wallet secret is
  * refused. SANDBOX: stored in server memory (src/server/db), seeded with the
  * same sample rows as the /token page.
+ *
+ * Answers 404 unless NEXT_PUBLIC_ENABLE_PHASE2_TOKEN is "true".
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isAddress } from "viem";
 import type { ListSubmissionsResponse, ScamTestSubmission, SubmissionStatus } from "@/types/triage";
 import { bountyCategory, submissionSchema } from "@/lib/token";
-import { apiError, parseJsonBody, walletAddress } from "@/lib/api";
+import { apiError, parseJsonBody, walletAddress, whenEnabled } from "@/lib/api";
+import { PHASE2_TOKEN_ENABLED } from "@/lib/features";
 import { db } from "@/server/db";
 import { findSecret, PUBLIC_SECRET_MESSAGES } from "@/server/secret-shield";
 
@@ -27,7 +30,7 @@ const createSchema = submissionSchema.extend({
   chain: z.string().trim().min(1).max(32, "Keep the chain name under 32 characters.").optional(),
 });
 
-export async function GET(req: Request) {
+async function get(req: Request) {
   const q = new URL(req.url).searchParams;
   const submittedBy = q.get("submittedBy")?.trim() || undefined;
   const status = q.get("status")?.trim() || undefined;
@@ -51,7 +54,7 @@ export async function GET(req: Request) {
   });
 }
 
-export async function POST(req: Request) {
+async function post(req: Request) {
   const parsed = await parseJsonBody(req, createSchema);
   if ("response" in parsed) return parsed.response;
 
@@ -71,3 +74,6 @@ export async function POST(req: Request) {
   });
   return NextResponse.json(submission, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
+
+export const GET = whenEnabled(PHASE2_TOKEN_ENABLED, get);
+export const POST = whenEnabled(PHASE2_TOKEN_ENABLED, post);

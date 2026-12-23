@@ -7,8 +7,17 @@ const hiddenPages = [
   ...(PHASE2_TOKEN_ENABLED ? [] : ["/token"]),
 ];
 
+/** Sent with every page, file and API answer. */
+const securityHeaders = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+];
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  headers: async () => [{ source: "/:path*", headers: securityHeaders }],
   // Temporary redirects (HTTP 307), so browsers don't remember them after launch.
   redirects: async () => [
     // The playground's code also stays in the repo; the Router page took its place.

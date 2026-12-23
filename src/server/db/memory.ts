@@ -47,9 +47,9 @@ class MemoryApiKeyStore implements ApiKeyStore {
   }
 
   async create(wallet: string, { hash, ...key }: NewApiKey): Promise<ApiKeyRecord> {
+    if (this.rows.has(key.id)) throw new Error("A key with this id exists.");
     const record: ApiKeyRecord = {
       ...copy(key),
-      id: crypto.randomUUID(),
       spentUsd: 0,
       requestCount: 0,
       revoked: false,

@@ -23,7 +23,7 @@ const receiptReply = z.object({
 
 export type PaymentCheck = "confirmed" | "pending" | "failed" | "mismatch";
 
-/** Whether `txHash` moved exactly `atomic` USDC between the two wallets. Throws if the node can't be reached. */
+/** Whether `txHash` moved at least `atomic` USDC between the two wallets. Throws if the node can't be reached. */
 export async function checkUsdcTransfer(p: { txHash: Hex; from: Address; to: Address; atomic: bigint }): Promise<PaymentCheck> {
   let receipt: z.output<typeof receiptReply>["result"];
   try {
@@ -47,7 +47,7 @@ export async function checkUsdcTransfer(p: { txHash: Hex; from: Address; to: Add
     if (log.address.toLowerCase() !== USDC_ADDRESS.toLowerCase()) return false;
     try {
       const { args } = decodeEventLog({ abi: erc20Abi, eventName: "Transfer", topics: log.topics as [Hex, ...Hex[]], data: log.data });
-      return isAddressEqual(args.from, p.from) && isAddressEqual(args.to, p.to) && args.value === p.atomic;
+      return isAddressEqual(args.from, p.from) && isAddressEqual(args.to, p.to) && args.value >= p.atomic;
     } catch {
       return false; // some other event
     }

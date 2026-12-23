@@ -32,10 +32,8 @@ Both are off unless set to `true`, in `.env.local` or your host's settings. They
 
 | Variable | While it's off |
 | --- | --- |
-| `NEXT_PUBLIC_ENABLE_LEADERBOARD` | No links to the leaderboard, and `/leaderboard` redirects to `/`. |
-| `NEXT_PUBLIC_ENABLE_PHASE2_TOKEN` | No $TRIAGE mentions, discounts or demo wallet, x402 quotes are USDC only, and `/token` redirects to `/`. The nav shows a "Coming Soon" teaser instead. |
-
-The API routes behind them (`/api/v1/leaderboard`, `/api/v1/token/tier`, `/api/v1/bounties/submissions`) keep answering either way.
+| `NEXT_PUBLIC_ENABLE_LEADERBOARD` | No links to the leaderboard, `/leaderboard` redirects to `/`, and `/api/v1/leaderboard` answers 404. |
+| `NEXT_PUBLIC_ENABLE_PHASE2_TOKEN` | No $TRIAGE mentions, discounts or demo wallet, x402 quotes are USDC only, and `/token` redirects to `/`. `/api/v1/token/*`, `/api/v1/bounties/*` and `/api/v1/x402/*` answer 404. The nav shows a "Coming Soon" teaser instead. |
 
 ## Wallet sign-in
 
@@ -48,7 +46,7 @@ Every page can be browsed freely. Paying and managing API keys need a signed-in 
 | `GET /api/v1/auth/session` | `{ authenticated, address }` |
 | `POST /api/v1/auth/logout` | Clears the cookie. |
 
-- `/api/v1/keys`, `/api/v1/payments/record`, `/api/v1/router/simulate` and `/api/v1/router/execute` answer 401 `wallet_required` without a session (`requireWallet` in `src/server/auth.ts`). `/api/v1/chat/completions` takes API keys, not cookies.
+- `/api/v1/keys`, `/api/v1/router/simulate` and `/api/v1/router/execute` answer 401 `wallet_required` without a session (`requireWallet` in `src/server/auth.ts`). `/api/v1/chat/completions` takes API keys, not cookies.
 - Sessions are signed with `AUTH_SESSION_SECRET`, or `SUPABASE_SERVICE_ROLE_KEY` if that's blank. With neither, a public default is used, which is only fit for local development.
 - Only ordinary wallet accounts can sign in. Smart-contract wallets (ERC-1271) would need an RPC call to check.
 - Nonces are single-use across server instances only with Redis set up (see [Limits](#limits)).
@@ -78,11 +76,11 @@ One `trg_sk_...` key, created on `/router`, works with any OpenAI SDK at `https:
 - **Auto Route** keys (`routingMode: "auto"`) pick from the whole catalogue using the key's saved job and priorities. If the server's OpenRouter credit runs out, a free model answers.
 - **Preselected Stack** keys (`routingMode: "preselected"`, 1 to 10 `selectedModels`) only ever use those models: the best one for the prompt first, then the next if it fails.
 - **`X-Triage-Policy`** (`lowest-cost | balanced | max-security`) only applies to keys saved without a job, priorities or models.
-- **Managing keys** (signed-in wallet, own keys only): `POST /api/v1/keys` takes `name`, `spendCapUsd`, `job`, `customPrompt`, `filters`, `routingMode` and `selectedModels`; `PATCH /api/v1/keys/:id` changes the models behind a key without changing the key.
+- **Managing keys** (signed-in wallet, own keys only): `POST /api/v1/keys` takes `name`, `txHash` (paid models only, see [Payments](#payments)), `job`, `customPrompt`, `filters`, `routingMode` and `selectedModels`; `PATCH /api/v1/keys/:id` changes the models behind a key without changing the key.
 - **Images and audio**: `modalities`, `audio` and `image_config` are passed on to models that support them. Models that OpenRouter only serves through its separate image or video APIs can't be used.
 - **Zero-Log mode**: with an `X-OpenRouter-Key` header the request runs on the user's own OpenRouter key. No usage log is written and nothing is added to the key's spend; only its request count and last-used time change.
 - **Limits**: 60 requests a minute per key and per IP address, and the site-wide daily cap below. On the server's key, answers stop at 4,096 tokens and messages at 200,000 characters.
-- **Spend cap**: a lifetime total, and `0` makes a free key that only runs free models on the server's key (402 `free_key_only` otherwise). It is checked before each request, so requests already running can take a key slightly past it.
+- **Spend cap**: a lifetime total that the server sets to the price of the key's models. `0` is a free key that only runs free models on the server's key (402 `free_key_only` otherwise). It is checked before each request, so requests already running can take a key slightly past it.
 - **Streaming**: `stream: true` works, but the answer arrives in one piece.
 - **Errors** use OpenAI's format: 401 missing, invalid or revoked key; 402 spend cap reached; 400 `secret_detected`.
 
@@ -100,13 +98,14 @@ Keys and usage metadata are saved in Supabase (`triage_api_keys`, `triage_usage_
 
 ## Payments
 
-Users pay per key; there is no account balance. A key with a paid model in its stack asks for a usage allowance on `/router`: $5, $10 or $25, plus a 10% routing fee, paid once in USDC on Base from the user's own wallet. The allowance becomes the key's `spend_cap_usd`. Free-only stacks cost $0 and get a cap of 0. Signing in with the same wallet lists its keys with their used and remaining allowance.
+Users pay per key; there is no account balance. A key costs the per-1M-token prices of the models in its stack added up (Smart Router's picks in Auto Route), plus a 10% routing fee, paid once in USDC on Base from the user's own wallet: a $3 and a $5 model make $8.00 + $0.80 = $8.80. The subtotal becomes the key's `spend_cap_usd`. A model's price is the average of its input and output price; one that charges per request counts as 50 requests. Free-only stacks cost $0 and get a cap of 0.
 
-- Set `NEXT_PUBLIC_TREASURY_WALLET` to turn checkout on, then redeploy. While it's blank, the page shows a notice and no payment can be sent.
-- `POST /api/v1/payments/record` (signed-in wallet) takes `{ apiKeyId, creditUsd, txHash }`. The server reads the transaction on Base and only saves it if that wallet sent exactly the right USDC to the treasury. Sending the same payment twice is safe; using one payment for two keys is refused.
+- Set `NEXT_PUBLIC_TREASURY_WALLET` to turn checkout on, then redeploy. While it's blank, only free keys can be made: the page disables paid ones and `POST /api/v1/keys` answers 503 `payments_not_configured`.
+- `POST /api/v1/keys` works out the price itself. For paid models without a `txHash` it answers 402 `payment_required` with the `quote`. With one, it reads the transaction on Base and only makes the key if the signed-in wallet sent at least the total in USDC to the treasury. Each transaction makes one key.
+- The payment is saved in `triage_payments` before the key is made. If making the key then fails, sending the same `txHash` again finishes it.
 - If something fails after paying, the payment is kept in the browser and used on the next try, so nobody pays twice.
-- Payments are saved in `triage_payments`. Run `supabase/migrations/20261223180000_payments.sql` in Supabase's SQL editor: it creates the table if it's missing and adds the unique index that stops one payment being used twice.
-- **Checkout is enforced on the page, not by the API.** Someone calling `POST /api/v1/keys` directly can still make a key with paid models and use it up to its spend cap on your OpenRouter credit. `DAILY_LIVE_REQUEST_CAP` and your OpenRouter credit limit are the backstops.
+- **Before turning on paid keys**, run `supabase/migrations/20261223180000_payments.sql` and then `supabase/migrations/20261223210000_dynamic_key_prices.sql` in Supabase's SQL editor. The first adds the unique index that stops one payment being used twice; the second lets amounts have six decimals and lets a payment be saved before its key.
+- The spend cap is checked before each request, and any model can be asked for by name, so requests that run together can take a key past its cap. `DAILY_LIVE_REQUEST_CAP` and your OpenRouter credit limit are the backstops.
 
 ## Layout
 
@@ -128,7 +127,7 @@ Users pay per key; there is no account balance. A key with a paid model in its s
 - `src/components/token/`: wallet status card, savings calculator, scam-test form and submissions table.
 - `src/lib/smart-router.ts`, `src/server/ranker.ts`, `src/server/key-stack.ts`: jobs, priorities and key-stack rules; ranking the live catalogue; checking a stack before it is saved.
 - `src/components/integrations/`: key builder, checkout summary, ranked models and saved keys (used on `/router`); platform guides, MCP config, quote inspector, handshake trace, copy button and code block (used on `/integrations`).
-- `src/lib/platforms.ts`: the setup guides. `src/lib/payments.ts`: packs, fee and payment rules. `src/lib/usdc-checkout.ts`: the browser side of checkout. `src/server/usdc.ts`: checking a payment on Base.
+- `src/lib/platforms.ts`: the setup guides. `src/lib/payments.ts`: key prices, fee and payment rules. `src/server/key-price.ts`: pricing a key from the live catalogue. `src/lib/usdc-checkout.ts`: the browser side of checkout. `src/server/usdc.ts`: checking a payment on Base.
 - `src/lib/wallet-list.ts`, `src/components/wallet/wallet-logos.ts`: the wallets in the connect dialog, their install links and logos (from RainbowKit, MIT).
 - `src/components/router/`: the old playground, not linked from any page.
 - `src/components/SiteNav.tsx`, `PageShell.tsx`, `Landing.tsx`: shared nav, inner-page frame, landing page.
