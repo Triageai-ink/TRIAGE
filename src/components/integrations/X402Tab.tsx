@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QUOTE_TTL_SECONDS, buildQuote, newSession, type PayAsset, type X402Session } from "@/lib/x402";
 import { fetchTestQuote } from "@/lib/api-client";
 import QuoteInspector from "./QuoteInspector";
@@ -36,9 +36,13 @@ export default function X402Tab({ active }: { active: boolean }) {
     setNow(Math.floor(Date.now() / 1000));
   }, []);
 
+  // The first quote is fetched when the tab is first opened, not with the page
+  const requested = useRef(false);
   useEffect(() => {
+    if (!active || requested.current) return;
+    requested.current = true;
     loadQuote();
-  }, [loadQuote]);
+  }, [active, loadQuote]);
 
   // Tick the expiry countdown only while this tab is visible
   useEffect(() => {

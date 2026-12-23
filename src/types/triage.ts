@@ -207,10 +207,14 @@ export interface RouterExecuteResponse {
   reply: string;
   /** The model that answered; null when `live` is false because none ran. */
   modelUsed: string | null;
+  /** True when the first-choice model failed and another one answered. */
+  fallbackUsed: boolean;
+  /** Set when a free model answered because the server's key is out of credit. */
+  note?: string;
   /**
    * The routing decision. Costs and latency are estimates, not billed amounts.
-   * In manual mode the model ids can be catalogue ids instead of leaderboard
-   * ids, and a cost of 0 with an unknown price is explained in `reason`.
+   * In manual mode, or when a free model answered, the model ids can be
+   * catalogue ids instead of leaderboard ids, and a cost of 0 with an unknown price is explained in `reason`.
    */
   routeDecision: RouteDecision;
   live: boolean;

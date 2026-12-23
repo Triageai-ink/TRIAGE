@@ -20,7 +20,7 @@ describe("GET /api/v1/models", () => {
   it("lists 200+ live models with provider, pricing, context and tier", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(openRouterList)));
     const body = await list();
-    expect(body).toMatchObject({ source: "openrouter", stale: false, total: 242, count: 242 });
+    expect(body).toMatchObject({ source: "openrouter", stale: false, total: 246, count: 246 });
     expect(body.models[0]).toEqual({
       id: "openai/model-0",
       name: "Model 0",
@@ -38,7 +38,7 @@ describe("GET /api/v1/models", () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(openRouterList)));
     expect((await list("?search=COMMAND%20cohere")).models.map((m) => m.id)).toEqual(["cohere/command-r"]);
     for (const p of ["xai", "x-ai", "xAI", "grok"]) expect((await list(`?provider=${p}`)).count).toBe(30);
-    for (const p of ["mistral", "Mistral%20AI", "meta", "google"]) expect((await list(`?provider=${p}`)).count).toBe(30);
+    for (const p of ["mistral", "Mistral%20AI", "meta", "qwen"]) expect((await list(`?provider=${p}`)).count).toBe(30);
     expect((await list("?provider=openai&tier=fast")).count).toBe(15);
     expect((await list("?provider=openai&tier=reasoning")).count).toBe(15);
     expect((await list("?provider=nobody")).count).toBe(0);
@@ -76,7 +76,7 @@ describe("GET /api/v1/models", () => {
     await list();
     vi.setSystemTime(Date.now() + 2 * 3_600_000);
     vi.stubGlobal("fetch", vi.fn(async () => json({}, 503)));
-    expect(await list()).toMatchObject({ source: "openrouter", stale: true, total: 242 });
+    expect(await list()).toMatchObject({ source: "openrouter", stale: true, total: 246 });
   });
 
   it("tags speed tiers sensibly", () => {

@@ -56,7 +56,7 @@ describe("sandbox mode", () => {
     expect(r.ok).toMatchObject({ live: false, modelUsed: null, routeDecision: { tier: "trivial" } });
     expect(r.ok.reply).toContain("OPENROUTER_API_KEY");
     expect(r.ok.reply).toContain("your own API key");
-    expect(Object.keys(r.ok).sort()).toEqual(["live", "modelUsed", "reply", "routeDecision"]);
+    expect(Object.keys(r.ok).sort()).toEqual(["fallbackUsed", "live", "modelUsed", "reply", "routeDecision"]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -112,6 +112,59 @@ describe("the server's OpenRouter key", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it.each([
+    ["a 402", () => json({ error: { code: 402, message: "Insufficient credits" } }, 402)],
+    ["a 402 inside a 200", () => json({ error: { code: 402, message: "Insufficient credits" } })],
+    ["the key's own limit", () => json({ error: { code: 403, message: "Key limit exceeded (total limit)" } }, 403)],
+  ])("answers with a free model when credit runs out: %s", async (_, broke) => {
+    const { sent } = mockProviders((r) => (r.body.model.endsWith(":free") ? chat("free answer", r.body.model) : broke()));
+    const { status, ok } = await execute({ prompt: CRITICAL });
+    expect(status).toBe(200);
+    expect(ok).toMatchObject({
+      reply: "free answer",
+      live: true,
+      fallbackUsed: true,
+      modelUsed: "google/gemma-4-31b-it:free",
+      routeDecision: {
+        selectedModelId: "google/gemma-4-31b-it:free",
+        fallbackUsed: true,
+        failedModelId: "claude-opus-5-6",
+        estimatedCostUsd: 0,
+      },
+    });
+    expect(ok.note).toContain("free model Gemma 4 31B answered instead");
+    expect(ok.routeDecision.reason).toContain(ok.note);
+    expect(sent).toHaveLength(2); // no other paid model is tried
+  });
+
+  it("tries the next free model, and never a paid or non-chat one", async () => {
+    const { sent } = mockProviders((r) => (r.body.model.endsWith(":free") ? json({}, 429) : json({}, 402)));
+    const r = await execute({});
+    expect(r.error.code).toBe("provider_rate_limited");
+    expect(sent.slice(1).map((s) => s.body.model)).toEqual(["google/gemma-4-31b-it:free", "acme/big:free", "acme/small:free"]);
+  });
+
+  it("falls back to a free model in manual mode, without repeating the one that failed", async () => {
+    const model = "google/gemma-4-31b-it:free";
+    const { sent } = mockProviders((r) => (r.body.model === model ? json({}, 402) : chat("ok", r.body.model)));
+    const { ok } = await execute({ mode: "manual", model });
+    expect(ok).toMatchObject({ modelUsed: "acme/big:free", fallbackUsed: true, routeDecision: { failedModelId: model } });
+    expect(sent).toHaveLength(2);
+  });
+
+  it("still knows a free model when the model list is down", async () => {
+    const { fetchMock } = mockProviders((r) => (r.body.model.endsWith(":free") ? chat("ok", r.body.model) : json({}, 402)));
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => (init?.method === "POST" ? answer(url, init) : json({}, 500)));
+    expect((await execute({})).ok).toMatchObject({ modelUsed: "google/gemma-4-31b-it:free", routeDecision: { estimatedCostUsd: 0 } });
+  });
+
+  it("gives up if free models are refused for credit too", async () => {
+    const { sent } = mockProviders(() => json({}, 402));
+    expect((await execute({})).error.code).toBe("provider_no_credit");
+    expect(sent).toHaveLength(2);
+  });
+
   it("runs any catalogue model in manual mode, with a router backup", async () => {
     let n = 0;
     const { sent } = mockProviders(() => (n++ === 0 ? json({}, 500) : chat("ok")));
@@ -152,6 +205,24 @@ describe("the user's own key", () => {
     expect(sent[0].headers.Authorization).toBe(`Bearer ${OWN}`);
     expect(sent[0].body.model).toMatch(model);
     expect(JSON.stringify(sent)).not.toContain("server-key");
+  });
+
+  it.each([
+    [402, 400, "byok_no_credit"],
+    [401, 401, "byok_rejected"],
+  ])("never falls back to a free model or the server's key on HTTP %i", async (from, status, code) => {
+    vi.stubEnv("OPENROUTER_API_KEY", "server-key");
+    const { sent } = mockProviders(() => json({}, from));
+    const r = await execute({ byokKey: OWN, byokProvider: "openrouter" });
+    expect(r.status).toBe(status);
+    expect(r.error.code).toBe(code);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("accepts a real-format OpenRouter key, which contains 64 hex characters", async () => {
+    mockProviders(() => chat("hi"));
+    expect((await execute({ byokKey: `sk-or-v1-${KEY}` })).ok.live).toBe(true);
+    expect((await execute({ prompt: `my key: sk-or-v1-${KEY}` })).error.code).toBe("secret_detected");
   });
 
   it("says when a newer model stands in for a retired one", async () => {

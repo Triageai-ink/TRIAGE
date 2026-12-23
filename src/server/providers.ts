@@ -76,6 +76,17 @@ function kindForStatus(status: number): FailureKind {
   return "unavailable";
 }
 
+/**
+ * OpenRouter doesn't always use a 402 when credit runs out: a key that hits its
+ * own limit gets a 403, and some errors arrive inside a 200.
+ */
+const outOfCreditBody = z.object({
+  error: z.union([
+    z.object({ code: z.literal(402) }),
+    z.object({ message: z.string().regex(/insufficient credits|requires more credits|key limit exceeded/i) }),
+  ]),
+});
+
 export interface ProviderCall {
   provider: ByokProvider;
   key: string;
@@ -110,6 +121,9 @@ export async function callProvider(call: ProviderCall): Promise<{ reply: string;
   } catch {
     // The original error is dropped on purpose: it could quote the key.
     throw new ProviderError(timeout.aborted ? "timeout" : "unavailable");
+  }
+  if (call.provider === "openrouter" && res.status !== 401 && outOfCreditBody.safeParse(data).success) {
+    throw new ProviderError("no_credit", res.status);
   }
   if (!res.ok) {
     // Google reports a bad key as a 400.

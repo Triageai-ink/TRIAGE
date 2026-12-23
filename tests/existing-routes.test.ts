@@ -28,6 +28,17 @@ describe("existing routes", () => {
     expect((await simulate(post({ prompt: "hi", policyId: "nope" }))).status).toBe(400);
   });
 
+  it("POST /router/simulate refuses wallet secrets and never repeats them", async () => {
+    const key = "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318";
+    const res = await simulate(post({ prompt: `Is 0x${key} ok?`, policyId: "balanced-default" }));
+    const text = await res.text();
+    expect(res.status).toBe(400);
+    expect(JSON.parse(text).error).toMatchObject({ code: "secret_detected", issues: [{ field: "prompt" }] });
+    expect(text).not.toContain(key);
+    const tx = await simulate(post({ prompt: `Explain tx 0x${key}`, policyId: "balanced-default" }));
+    expect(tx.status).toBe(200);
+  });
+
   it("GET /x402/test-quote", async () => {
     const res = testQuote(get("?asset=usdc"));
     expect(res.status).toBe(402);

@@ -27,6 +27,8 @@ export interface LiveResult {
   /** False when no key was available and the reply is a sandbox notice. */
   answered: boolean;
   modelUsed: string | null;
+  /** Why a free model answered, if one did. */
+  note?: string;
 }
 
 /** Simulated classification time before the decision appears. */
@@ -36,13 +38,17 @@ export const FAILOVER_MS = 700;
 /** Longest response the sandbox will stream. */
 export const SANDBOX_TOKEN_CAP = 512;
 
+/** The server refused the prompt because it looks like it contains a wallet secret. */
+const isShielded = (err: unknown) => err instanceof ApiClientError && err.code === "secret_detected";
+
 type RunMeta = { requestId: string; decidedAt: string };
 
 /**
  * Asks POST /api/v1/router/simulate for the decision. With `meta`, the
  * decision keeps that request's id and time (a settings change re-prices the
  * same request). If the server can't be reached, the same logic runs in the
- * browser so the playground keeps working. Returns null when aborted.
+ * browser so the playground keeps working. Returns null when aborted, and
+ * throws when the secret shield refuses the prompt.
  */
 async function decide(
   prompt: string,
@@ -55,6 +61,7 @@ async function decide(
     return meta ? { ...d, ...meta } : d;
   } catch (err) {
     if (signal?.aborted) return null;
+    if (isShielded(err)) throw err;
     console.warn("Router API unavailable; using the in-browser simulation instead.", err);
     return simulateRoute(
       { prompt, ...settings },
@@ -114,11 +121,14 @@ export function useRouterRun(settings: RunSettings) {
     const key = `${run.requestId}|${settingsKey(s)}`;
     if (decidedFor.current === key) return;
     const ctrl = new AbortController();
-    decide(run.prompt, s, run, ctrl.signal).then((d) => {
-      if (!d || ctrl.signal.aborted) return;
-      decidedFor.current = key;
-      setDecision(d);
-    });
+    decide(run.prompt, s, run, ctrl.signal).then(
+      (d) => {
+        if (!d || ctrl.signal.aborted) return;
+        decidedFor.current = key;
+        setDecision(d);
+      },
+      () => {}, // the prompt already passed the shield, so keep the last decision
+    );
     return () => ctrl.abort();
   }, [run, policyId, payWithTriage, simulateFailover]);
 
@@ -141,7 +151,7 @@ export function useRouterRun(settings: RunSettings) {
   };
 
   /** One request that returns the decision and the whole answer together. */
-  const runLive = async (prompt: string, options: NonNullable<LiveOptions>, seq: number) => {
+  const runLive = async (prompt: string, options: NonNullable<LiveOptions>, seq: number, onCounted?: () => void) => {
     const ctrl = new AbortController();
     liveRequest.current = ctrl;
     const { byokKey, byokProvider } = options;
@@ -155,9 +165,10 @@ export function useRouterRun(settings: RunSettings) {
         },
         ctrl.signal,
       );
+      onCounted?.();
       if (seq !== runSeq.current) return;
       const words = r.reply.match(/\S+/g)?.length ?? 0;
-      setLive({ answered: r.live, modelUsed: r.modelUsed });
+      setLive({ answered: r.live, modelUsed: r.modelUsed, note: r.note });
       setDecision(r.routeDecision);
       setOutput({
         text: r.reply,
@@ -168,13 +179,15 @@ export function useRouterRun(settings: RunSettings) {
       });
       setPhase("done");
     } catch (err) {
+      if (!isShielded(err)) onCounted?.();
       if (ctrl.signal.aborted || seq !== runSeq.current) return;
       setError(err instanceof ApiClientError ? err.message : "Something went wrong. Try again.");
       setPhase("error");
     }
   };
 
-  const start = useCallback((prompt: string, options: LiveOptions = null) => {
+  /** `onCounted` is called once the run counts towards the limit: never for a prompt the shield blocked. */
+  const start = useCallback((prompt: string, options: LiveOptions = null, onCounted?: () => void) => {
     clearTimers();
     const seq = ++runSeq.current;
     setRun(null);
@@ -184,24 +197,32 @@ export function useRouterRun(settings: RunSettings) {
     setLive(options ? { answered: false, modelUsed: null } : null);
     setPhase("classifying");
     if (options) {
-      void runLive(prompt, options, seq);
+      void runLive(prompt, options, seq, onCounted);
       return;
     }
 
     const s = settingsRef.current;
     const minWait = new Promise((r) => window.setTimeout(r, CLASSIFY_MS));
-    Promise.all([decide(prompt, s, null), minWait]).then(([d]) => {
-      if (!d || seq !== runSeq.current) return; // stopped or replaced by a newer run
-      decidedFor.current = `${d.requestId}|${settingsKey(s)}`;
-      setRun({ prompt, requestId: d.requestId, decidedAt: d.decidedAt });
-      setDecision(d);
-      if (d.fallbackUsed) {
-        setPhase("failover");
-        later(() => stream(prompt, d), FAILOVER_MS);
-      } else {
-        stream(prompt, d);
-      }
-    });
+    Promise.all([decide(prompt, s, null), minWait]).then(
+      ([d]) => {
+        onCounted?.();
+        if (!d || seq !== runSeq.current) return; // stopped or replaced by a newer run
+        decidedFor.current = `${d.requestId}|${settingsKey(s)}`;
+        setRun({ prompt, requestId: d.requestId, decidedAt: d.decidedAt });
+        setDecision(d);
+        if (d.fallbackUsed) {
+          setPhase("failover");
+          later(() => stream(prompt, d), FAILOVER_MS);
+        } else {
+          stream(prompt, d);
+        }
+      },
+      (err) => {
+        if (seq !== runSeq.current) return;
+        setError(err instanceof ApiClientError ? err.message : "Something went wrong. Try again.");
+        setPhase("error");
+      },
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

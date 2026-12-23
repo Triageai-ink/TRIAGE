@@ -24,9 +24,9 @@ export function useSandboxQuota() {
     setUsed(usedRef.current);
   }, []);
 
-  /** Uses one run; false when the sandbox limit is already reached. */
-  const consume = useCallback((): boolean => {
-    if (usedRef.current >= SANDBOX_RUNS) return false;
+  /** Uses one run. */
+  const consume = useCallback(() => {
+    if (usedRef.current >= SANDBOX_RUNS) return;
     usedRef.current += 1;
     setUsed(usedRef.current);
     try {
@@ -34,7 +34,6 @@ export function useSandboxQuota() {
     } catch {
       /* storage unavailable: the limit just resets on reload */
     }
-    return true;
   }, []);
 
   return { remaining: SANDBOX_RUNS - used, total: SANDBOX_RUNS, consume };
