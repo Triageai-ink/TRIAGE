@@ -7,12 +7,13 @@
  */
 import type { ScamTestSubmission, SubmissionStatus } from "@/types/triage";
 import type { ApiKeyRecord } from "@/lib/integrations";
+import type { KeyStack } from "@/lib/smart-router";
 
 /* ------------------------------------------------------------------ */
 /* API keys                                                            */
 /* ------------------------------------------------------------------ */
 
-export interface NewApiKey {
+export interface NewApiKey extends KeyStack {
   name: string;
   /** Visible start of the key, e.g. "trg_sk_a1b2...". */
   prefix: string;
@@ -27,6 +28,8 @@ export interface ApiKeyStore {
   list(wallet: string): Promise<ApiKeyRecord[]>;
   create(wallet: string, key: NewApiKey): Promise<ApiKeyRecord>;
   get(wallet: string, keyId: string): Promise<ApiKeyRecord | null>;
+  /** Saves how the key picks its models. Returns null if the wallet has no such key. */
+  updateStack(wallet: string, keyId: string, stack: KeyStack): Promise<ApiKeyRecord | null>;
   /** Marks the key revoked. Returns null if the wallet has no such key. */
   revoke(wallet: string, keyId: string): Promise<ApiKeyRecord | null>;
   /** For the gateway: whichever wallet's key has this hash, revoked or not. */

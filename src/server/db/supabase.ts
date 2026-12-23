@@ -3,17 +3,19 @@
  *
  * Every key belongs to the wallet in its owner_wallet column (lowercase), and
  * every query made for a wallet filters on it. The column is added by
- * supabase/migrations/20261223000000_api_key_owner_wallet.sql.
+ * supabase/migrations/20261223000000_api_key_owner_wallet.sql, and the ones for
+ * a key's model stack by 20261223120000_api_key_model_stack.sql.
  */
 import { z } from "zod";
 import type { ApiKeyRecord } from "@/lib/integrations";
+import { filtersSchema, jobSchema, routingModeSchema, type KeyStack } from "@/lib/smart-router";
 import { StorageError, supabaseRequest } from "@/server/supabase";
 import type { ApiKeyStore, NewApiKey, UsageLog, UsageLogStore } from "./types";
 
 const KEYS = "triage_api_keys";
 const LOGS = "triage_usage_logs";
 /** Everything except key_hash, which never needs to be read back. */
-const COLUMNS = "id,name,key_prefix,spend_cap_usd,spent_usd,request_count,revoked,created_at,last_used_at";
+const COLUMNS = "id,name,key_prefix,spend_cap_usd,spent_usd,request_count,revoked,created_at,last_used_at,job,filters,routing_mode,selected_models";
 /** Tries at adding usage when other requests update the same key at once. */
 const USAGE_ATTEMPTS = 8;
 
@@ -28,7 +30,29 @@ const keyRow = z.object({
   revoked: z.boolean(),
   created_at: z.string(),
   last_used_at: z.string().nullable(),
+  // Empty on keys made before these existed. An odd value mustn't lock the user out of their key.
+  job: z.string().nullish().catch(null),
+  filters: filtersSchema.catch([]),
+  routing_mode: routingModeSchema.catch("auto"),
+  selected_models: z.array(z.string()).catch([]),
 });
+
+/** A described job is kept in the same column, as "custom:making video edits". */
+const CUSTOM = "custom:";
+
+function stackColumns({ job, customPrompt, filters, routingMode, selectedModels }: KeyStack) {
+  return {
+    job: job === "custom" ? `${CUSTOM}${customPrompt ?? ""}` : job,
+    filters,
+    routing_mode: routingMode,
+    selected_models: selectedModels,
+  };
+}
+
+function readJob(column: string | null | undefined): Pick<KeyStack, "job" | "customPrompt"> {
+  if (column?.startsWith(CUSTOM)) return { job: "custom", customPrompt: column.slice(CUSTOM.length) || null };
+  return { job: jobSchema.safeParse(column).data ?? null, customPrompt: null };
+}
 
 function toRecord(row: unknown): ApiKeyRecord {
   const parsed = keyRow.safeParse(row);
@@ -44,6 +68,10 @@ function toRecord(row: unknown): ApiKeyRecord {
     revoked: r.revoked,
     createdAt: r.created_at,
     lastUsedAt: r.last_used_at,
+    ...readJob(r.job),
+    filters: r.filters,
+    routingMode: r.routing_mode,
+    selectedModels: r.selected_models,
   };
 }
 
@@ -76,6 +104,7 @@ export const supabaseApiKeys: ApiKeyStore = {
         spent_usd: 0,
         request_count: 0,
         revoked: false,
+        ...stackColumns(key),
       },
       returnRows: true,
     });
@@ -85,6 +114,17 @@ export const supabaseApiKeys: ApiKeyStore = {
   async get(wallet, keyId) {
     if (!UUID_RE.test(keyId)) return null;
     const rows = await supabaseRequest(KEYS, { query: [["select", COLUMNS], ["id", `eq.${keyId}`], ["owner_wallet", `eq.${wallet}`]] });
+    return rows.length ? toRecord(rows[0]) : null;
+  },
+
+  async updateStack(wallet, keyId, stack) {
+    if (!UUID_RE.test(keyId)) return null;
+    const rows = await supabaseRequest(KEYS, {
+      method: "PATCH",
+      query: [["select", COLUMNS], ["id", `eq.${keyId}`], ["owner_wallet", `eq.${wallet}`]],
+      body: stackColumns(stack),
+      returnRows: true,
+    });
     return rows.length ? toRecord(rows[0]) : null;
   },
 

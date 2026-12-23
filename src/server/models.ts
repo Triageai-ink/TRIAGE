@@ -66,6 +66,47 @@ export const builtInModels: CatalogueModel[] = leaderboardModels.map((m) => {
   };
 });
 
+/** What the Smart Router ranks by. Kept apart from CatalogueModel, so GET /models stays small. */
+export interface ModelTraits {
+  /** What it reads and what it makes: "text", "image", "audio", "video", "file". */
+  input: string[];
+  output: string[];
+  tools: boolean;
+  structured: boolean;
+  reasoning: boolean;
+  /** False for models that can't answer a chat request, such as batch-only ones. */
+  chat: boolean;
+  /** Milliseconds since 1970. */
+  createdAt: number | null;
+  /** When OpenRouter will stop offering it. */
+  expiresAt: number | null;
+  /** USD charged for each request, on top of tokens. */
+  perRequest: number;
+  description: string;
+  /** Artificial Analysis indexes, and Design Arena Elo ratings, as OpenRouter lists them. */
+  scores: Partial<Record<"overall" | "coding" | "finance" | "codeElo" | "imageElo", number>>;
+}
+
+/** Enough to rank the built-in models: they all chat, and most read images. */
+const builtInTraits = new Map<string, ModelTraits>(
+  builtInModels.map((m) => [
+    m.id,
+    {
+      input: ["deepseek", "mistralai"].includes(m.providerId) ? ["text"] : ["text", "image"],
+      output: ["text"],
+      tools: true,
+      structured: true,
+      reasoning: m.tier === "reasoning",
+      chat: true,
+      createdAt: null,
+      expiresAt: null,
+      perRequest: 0,
+      description: "",
+      scores: {},
+    },
+  ]),
+);
+
 /* ------------------------------------------------------------------ */
 /* Reading OpenRouter's list                                           */
 /* ------------------------------------------------------------------ */
@@ -85,12 +126,41 @@ const rawModel = z.object({
   id: z.string().regex(/^[^/\s]+\/\S+$/),
   name: z.string().min(1),
   context_length: z.number().nullish(),
-  pricing: z.object({ prompt: z.coerce.number(), completion: z.coerce.number() }).nullish(),
+  pricing: z
+    .object({ prompt: z.coerce.number(), completion: z.coerce.number(), request: z.coerce.number().optional().catch(undefined) })
+    .nullish(),
   supported_parameters: z.array(z.string()).nullish(),
 });
 
+const score = z.number().nullish().catch(undefined);
+/** Extras for ranking. Anything unreadable is left out instead of dropping the model. */
+const rawTraits = z.object({
+  description: z.string().nullish().catch(undefined),
+  created: z.number().nullish().catch(undefined),
+  expiration_date: z.string().nullish().catch(undefined),
+  endpoints: z.array(z.string()).nullish().catch(undefined),
+  architecture: z
+    .object({ input_modalities: z.array(z.string()).nullish(), output_modalities: z.array(z.string()).nullish() })
+    .nullish()
+    .catch(undefined),
+  benchmarks: z
+    .object({
+      artificial_analysis: z
+        .object({ intelligence_index: score, coding_agent_index: score, coding_index: score, finance_and_accounting_index: score })
+        .nullish()
+        .catch(undefined),
+      design_arena: z
+        .array(z.object({ category: z.string(), elo: z.number() }))
+        .nullish()
+        .catch(undefined),
+    })
+    .nullish()
+    .catch(undefined),
+});
+
 const REASONING_NAME = /(^|[-/:._])(r1|o\d+|thinking|reasoning|reasoner|qwq|magistral)([-:._]|$)/i;
-const FAST_NAME = /(^|[-/:._])(flash|mini|nano|haiku|lite|fast|instant|turbo|small|tiny|micro)([-:._]|$)/i;
+/** A speed word in the id: flash, mini, turbo and so on. */
+export const FAST_NAME = /(^|[-/:._])(flash|mini|nano|haiku|lite|fast|instant|turbo|small|tiny|micro)([-:._]|$)/i;
 
 /**
  * "reasoning" for models that think step by step, "fast" for the rest. Many
@@ -113,6 +183,8 @@ function toCatalogueModel(raw: z.output<typeof rawModel>): CatalogueModel {
   const colon = raw.name.indexOf(": ");
   const input = perMillion(raw.pricing?.prompt);
   const output = perMillion(raw.pricing?.completion);
+  // $0 a token isn't free when every request has a charge.
+  const unknownBlend = input === null || output === null || !!raw.pricing?.request;
   return {
     id: raw.id,
     name: colon > 0 ? raw.name.slice(colon + 2) : raw.name,
@@ -121,24 +193,55 @@ function toCatalogueModel(raw: z.output<typeof rawModel>): CatalogueModel {
     pricing: {
       inputPer1M: input,
       outputPer1M: output,
-      blendedPer1M: input === null || output === null ? null : Math.round(((input + output) / 2) * 1e4) / 1e4,
+      blendedPer1M: unknownBlend ? null : Math.round(((input + output) / 2) * 1e4) / 1e4,
     },
     contextLength: raw.context_length || null,
     tier: speedTier(raw.id, !!raw.supported_parameters?.includes("reasoning")),
   };
 }
 
-async function fetchLiveModels(): Promise<CatalogueModel[]> {
+function toTraits(raw: z.output<typeof rawModel>, more: z.output<typeof rawTraits>): ModelTraits {
+  const can = (p: string) => !!raw.supported_parameters?.includes(p);
+  const aa = more.benchmarks?.artificial_analysis;
+  const elo = (category: string) => more.benchmarks?.design_arena?.find((e) => e.category === category)?.elo;
+  const expires = more.expiration_date ? Date.parse(more.expiration_date) : NaN;
+  return {
+    input: more.architecture?.input_modalities ?? ["text"],
+    output: more.architecture?.output_modalities ?? ["text"],
+    tools: can("tools"),
+    structured: can("structured_outputs"),
+    reasoning: can("reasoning"),
+    chat: !raw.id.endsWith(":batch") && (more.endpoints?.includes("/api/v1/chat/completions") ?? true),
+    createdAt: more.created ? more.created * 1000 : null,
+    expiresAt: Number.isNaN(expires) ? null : expires,
+    perRequest: Math.max(0, raw.pricing?.request || 0),
+    description: more.description ?? "",
+    scores: {
+      overall: aa?.intelligence_index ?? undefined,
+      coding: aa?.coding_agent_index ?? aa?.coding_index ?? undefined,
+      finance: aa?.finance_and_accounting_index ?? undefined,
+      codeElo: elo("codecategories"),
+      imageElo: elo("image"),
+    },
+  };
+}
+
+type LiveList = Pick<Catalogue, "models" | "traits">;
+
+async function fetchLiveModels(): Promise<LiveList> {
   const res = await fetch(MODELS_URL, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const list = z.object({ data: z.array(z.unknown()) }).parse(await res.json()).data;
   // Skip entries we can't read instead of dropping the whole list.
+  const traits = new Map<string, ModelTraits>();
   const models = list.flatMap((m) => {
     const parsed = rawModel.safeParse(m);
-    return parsed.success ? [toCatalogueModel(parsed.data)] : [];
+    if (!parsed.success) return [];
+    traits.set(parsed.data.id, toTraits(parsed.data, rawTraits.parse(m)));
+    return [toCatalogueModel(parsed.data)];
   });
   if (!models.length) throw new Error("the list was empty");
-  return models;
+  return { models, traits };
 }
 
 /* ------------------------------------------------------------------ */
@@ -147,6 +250,8 @@ async function fetchLiveModels(): Promise<CatalogueModel[]> {
 
 export interface Catalogue {
   models: CatalogueModel[];
+  /** By model id; every model has them. */
+  traits: Map<string, ModelTraits>;
   source: "openrouter" | "built-in";
   /** When the list was read from OpenRouter; null for built-in models. */
   fetchedAt: string | null;
@@ -154,13 +259,13 @@ export interface Catalogue {
   stale: boolean;
 }
 
-let cached: { models: CatalogueModel[]; at: number } | null = null;
+let cached: (LiveList & { at: number }) | null = null;
 let retryAt = 0;
 let pending: Promise<void> | null = null;
 
 async function refresh(): Promise<void> {
   try {
-    cached = { models: await fetchLiveModels(), at: Date.now() };
+    cached = { ...(await fetchLiveModels()), at: Date.now() };
   } catch (err) {
     retryAt = Date.now() + RETRY_MS;
     console.warn("OpenRouter's model list is unavailable:", err instanceof Error ? err.message : "unknown error");
@@ -176,9 +281,10 @@ export async function getCatalogue(): Promise<Catalogue> {
     });
     await pending;
   }
-  if (!cached) return { models: builtInModels, source: "built-in", fetchedAt: null, stale: false };
+  if (!cached) return { models: builtInModels, traits: builtInTraits, source: "built-in", fetchedAt: null, stale: false };
   return {
     models: cached.models,
+    traits: cached.traits,
     source: "openrouter",
     fetchedAt: new Date(cached.at).toISOString(),
     stale: !isFresh(),
@@ -200,8 +306,8 @@ const PREFERRED_FREE = [
   "z-ai/glm-5.3:free",
   "google/gemma-4-26b-a4b-it:free",
 ];
-/** Free models that aren't made for answering questions. */
-const NOT_CHAT = /guard|safety|moderation|toolcall|embed|rerank/i;
+/** Models that aren't made for answering questions. */
+export const NOT_CHAT = /guard|safety|moderation|toolcall|embed|rerank/i;
 
 /** OpenRouter's free models, best first: the preferred ones still offered, then the rest by context length. */
 export async function getFreeModels(): Promise<CatalogueModel[]> {

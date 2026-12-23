@@ -15,10 +15,10 @@ export default function ApiKeysLocked({ loading }: { loading: boolean }) {
   return (
     <section className="lb-panel rt-panel ig-locked" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="ig-locked__title">
-        {verify ? "Verify" : "Connect"} Wallet to Create &amp; Manage Keys
+        {verify ? "Verify" : "Connect"} Wallet to Save &amp; Manage Keys
       </h2>
       <p className="ig-locked__text">
-        Each API key belongs to the wallet that made it. Only you can see, create or revoke yours. Signing in is
+        Each API key belongs to the wallet that made it. Only you can see, edit or revoke yours. Signing in is
         free: no gas and no transaction.
       </p>
       <button type="button" className="btn-enter" onClick={openWallet}>

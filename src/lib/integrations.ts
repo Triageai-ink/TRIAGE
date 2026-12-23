@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { LEADERBOARD_ENABLED } from "@/lib/features";
+import type { KeyStack } from "@/lib/smart-router";
 
 export const API_BASE_URL = "https://triage-two-eta.vercel.app/api/v1";
 /** SANDBOX: there is no MCP server yet, so this uses the reserved .example domain. */
@@ -46,7 +47,7 @@ const client = new OpenAI({
   baseURL: "${API_BASE_URL}",${policy ? `\n  defaultHeaders: { "X-Triage-Policy": "${policy}" },` : ""}
 });
 
-// Auto-Pilot: Triage picks the best model for each prompt
+// Your key's saved models: Triage picks the best one for you
 const auto = await client.chat.completions.create({
   model: "${ROUTER_MODEL}",
   messages: [{ role: "user", content: "${SAMPLE_PROMPT}" }],
@@ -69,7 +70,7 @@ client = OpenAI(
     base_url="${API_BASE_URL}",${policy ? `\n    default_headers={"X-Triage-Policy": "${policy}"},` : ""}
 )
 
-# Auto-Pilot: Triage picks the best model for each prompt
+# Your key's saved models: Triage picks the best one for you
 auto = client.chat.completions.create(
     model="${ROUTER_MODEL}",
     messages=[{"role": "user", "content": "${SAMPLE_PROMPT}"}],
@@ -84,7 +85,7 @@ direct = client.chat.completions.create(
 print(direct.choices[0].message.content)
 `;
     case "curl":
-      return `# Auto-Pilot: Triage picks the best model for each prompt
+      return `# Your key's saved models: Triage picks the best one for you
 curl ${API_BASE_URL}/chat/completions \\
   -H "Authorization: Bearer $TRIAGE_API_KEY" \\
   -H "Content-Type: application/json" \\${policy ? `\n  -H "X-Triage-Policy: ${policy}" \\` : ""}
@@ -123,7 +124,7 @@ export const MCP_CLIENTS: { id: McpClient; label: string; file: string; hint: st
     id: "claude-desktop",
     label: "Claude Desktop",
     file: "claude_desktop_config.json",
-    hint: "Settings → Developer → Edit Config. Connects through mcp-remote, so Node.js must be installed.",
+    hint: "In Claude Desktop's settings, choose Edit Config. Connects through mcp-remote, so Node.js must be installed.",
   },
   {
     id: "custom",
@@ -208,7 +209,7 @@ export const MAX_ACTIVE_KEYS = 5;
 export const DEFAULT_SPEND_CAP = 5;
 export const MAX_SPEND_CAP = 10_000;
 
-export interface ApiKeyRecord {
+export interface ApiKeyRecord extends KeyStack {
   id: string;
   name: string;
   /** Visible start of the key, e.g. "trg_sk_a1b2...". */

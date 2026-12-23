@@ -85,6 +85,7 @@ describe("rate limits", () => {
   it.each([
     [EXECUTE, 10],
     ["/api/v1/router/simulate", 60],
+    ["/api/v1/router/recommend", 60],
   ])("reports the limit and what's left on %s", async (path, limit) => {
     const send = () => call(path, { method: "POST" });
     const state = (res: Response) => ["Limit", "Remaining"].map((h) => res.headers.get(`X-RateLimit-${h}`));

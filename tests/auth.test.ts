@@ -7,7 +7,7 @@ import { GET as nonceRoute } from "@/app/api/v1/auth/nonce/route";
 import { GET as sessionRoute } from "@/app/api/v1/auth/session/route";
 import { POST as verify } from "@/app/api/v1/auth/verify/route";
 import { POST as chatCompletions } from "@/app/api/v1/chat/completions/route";
-import { DELETE as revokeKey, GET as getKey } from "@/app/api/v1/keys/[id]/route";
+import { DELETE as revokeKey, GET as getKey, PATCH as patchKey } from "@/app/api/v1/keys/[id]/route";
 import { GET as listKeys, POST as createKey } from "@/app/api/v1/keys/route";
 import { POST as execute } from "@/app/api/v1/router/execute/route";
 import { POST as simulate } from "@/app/api/v1/router/simulate/route";
@@ -167,6 +167,7 @@ describe("without a signed-in wallet", () => {
     ["GET /keys", (h) => listKeys(get("", h))],
     ["POST /keys", (h) => createKey(post({ name: "Bot" }, h))],
     ["GET /keys/{id}", (h) => getKey(get("", h), ctx("x"))],
+    ["PATCH /keys/{id}", (h) => patchKey(post({ routingMode: "auto" }, h), ctx("x"))],
     ["DELETE /keys/{id}", (h) => revokeKey(get("", h), ctx("x"))],
     ["POST /router/simulate", (h) => simulate(post({ ...PROMPT, policyId: "balanced-default" }, h))],
     ["POST /router/execute", (h) => execute(post({ ...PROMPT, mode: "auto" }, h))],

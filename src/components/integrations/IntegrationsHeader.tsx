@@ -4,8 +4,8 @@ export default function IntegrationsHeader() {
       <p className="page__eyebrow">Integrations</p>
       <h1 className="page__title">All 488 Models in 1 Triage API Key</h1>
       <p className="page__lede">
-        For crypto users and builders: create one key and call every model from any app, bot or
-        OpenAI SDK. An MCP server for AI tools and pay-per-request with x402 are in preview.
+        For crypto users and builders: pick a job, see the best models ranked, and combine up to 10
+        of them in one key for any app or bot. An MCP server for AI tools and pay-per-request with x402 are in preview.
       </p>
       <div className="lb-fresh" role="status">
         <span className="lb-fresh__item">

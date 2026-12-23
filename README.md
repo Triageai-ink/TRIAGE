@@ -21,7 +21,7 @@ npm run dev
 | `/` | Landing: logo intro → welcome (ENTER) → main screen. The intro plays once per browser session; `/#welcome` and `/#main` link straight to a screen. |
 | `/leaderboard` | *Off by default, see [Launch switches](#launch-switches).* Crypto Trap Leaderboard. Filters, search, sort and the open model live in the URL (`?category=&q=&sort=&dir=&model=`), so any view can be shared. |
 | `/playground` | Smart Router Playground: starter prompts, policy / $TRIAGE discount / failover controls, routing-decision inspector and streamed response. Runs are simulated by default (10 per session); running anything needs a [signed-in wallet](#wallet-sign-in). **Run Live Prompt** sends the prompt to a real model, with an optional key of your own; `?model=<id>` from the leaderboard shows a comparison banner. |
-| `/integrations` | Integrations Hub, tabs synced to `?tab=api\|mcp\|x402`: OpenAI-compatible quickstart (TypeScript, Python, cURL) and a live API-key manager (needs a [signed-in wallet](#wallet-sign-in)); MCP config builder for Cursor, Claude Desktop or a custom agent; and an x402 handshake inspector (USDC on Base or $TRIAGE). MCP and payment traces are still simulated. |
+| `/integrations` | Integrations Hub, tabs synced to `?tab=api\|mcp\|x402`: a three-step builder that ranks live models for a job and saves up to 10 of them behind one API key (open to explore, saving needs a [signed-in wallet](#wallet-sign-in)), the saved keys, and an OpenAI-compatible quickstart (TypeScript, Python, cURL); MCP config builder for Cursor, Claude Desktop or a custom agent; and an x402 handshake inspector (USDC on Base or $TRIAGE). MCP and payment traces are still simulated. |
 | `/token` | *Off by default, see [Launch switches](#launch-switches).* $TRIAGE token page: wallet status and discount tier (25% Starter, 30% Builder, 35% Scale), a savings calculator that works without a wallet, and a scam-test submission form with a Submissions & Rewards table and simulated claims. Balances, thresholds, submissions and claims are sandbox data. |
 
 ## Launch switches
@@ -58,6 +58,7 @@ Everything works without a key: live requests then get a sandbox reply. To turn 
 | Route | What it does |
 | --- | --- |
 | `GET /api/v1/models` | Every OpenRouter model with provider, pricing, context length and a `fast` or `reasoning` tier. Filters: `?search=`, `?provider=`, `?tier=`. Cached for an hour; falls back to the last good list, then to the built-in models. |
+| `POST /api/v1/router/recommend` | `{ job, customPrompt?, filters? }` → `{ rankedModels, preselectedModelIds, … }`. Ranks the live catalogue for a job (`coding`, `trading`, `writing`, `music`, `image`, `video`, `agents`, or `custom` with a `customPrompt`). `free`, `long_context` and `high_quality_visuals` remove models that don't fit; `cheaper`, `faster` and `highest_quality` change the order. No wallet needed, and no model is called. |
 | `POST /api/v1/router/execute` | `{ prompt, mode: "auto" \| "manual", model?, byokKey?, byokProvider?, policyId? }` → `{ reply, modelUsed, fallbackUsed, note?, routeDecision, live }`. Blocks wallet secrets, picks a model, and moves to a backup if one fails. If the server's key is out of credit, a free model answers and `note` says so; a user's own key never falls back that way. |
 | `POST /api/v1/chat/completions` | The OpenAI-compatible gateway, see [Triage API keys](#triage-api-keys). |
 | `GET /api/v1/health` | `{ ok: true, liveAiConfigured, databaseConfigured }`. Says whether the server has an OpenRouter key and Supabase settings, never what they are. |
@@ -71,19 +72,24 @@ Everything works without a key: live requests then get a sandbox reply. To turn 
 
 One `trg_sk_...` key, created on `/integrations`, works with any OpenAI SDK at `https://triage-two-eta.vercel.app/api/v1`.
 
-- **Model**: `triage/auto`, `auto` or none lets the router choose (optional `X-Triage-Policy: lowest-cost | balanced | max-security`). Any OpenRouter id runs exactly that model, with no backup.
+- **Model**: `triage/auto`, `auto` or none uses what is saved with the key. Any OpenRouter id runs exactly that model, with no backup.
+- **Auto Route** keys (`routingMode: "auto"`) pick from the whole catalogue using the key's saved job and priorities. If the server's OpenRouter credit runs out, a free model answers.
+- **Preselected Stack** keys (`routingMode: "preselected"`, 1 to 10 `selectedModels`) only ever use those models: the best one for the prompt first, then the next if it fails.
+- **`X-Triage-Policy`** (`lowest-cost | balanced | max-security`) only applies to keys saved without a job, priorities or models.
+- **Managing keys** (signed-in wallet, own keys only): `POST /api/v1/keys` takes `name`, `spendCapUsd`, `job`, `customPrompt`, `filters`, `routingMode` and `selectedModels`; `PATCH /api/v1/keys/:id` changes the models behind a key without changing the key.
+- **Images and audio**: `modalities`, `audio` and `image_config` are passed on to models that support them. Models that OpenRouter only serves through its separate image or video APIs can't be used.
 - **Zero-Log mode**: with an `X-OpenRouter-Key` header the request runs on the user's own OpenRouter key. No usage log is written and nothing is added to the key's spend; only its request count and last-used time change.
 - **Limits**: 60 requests a minute per key and per IP address, and the site-wide daily cap below. On the server's key, answers stop at 4,096 tokens and messages at 200,000 characters.
 - **Spend cap**: a lifetime total, checked before each request, so requests already running can take a key slightly past it.
 - **Streaming**: `stream: true` works, but the answer arrives in one piece.
 - **Errors** use OpenAI's format: 401 missing, invalid or revoked key; 402 spend cap reached; 400 `secret_detected`.
 
-Keys and usage metadata are saved in Supabase (`triage_api_keys`, `triage_usage_logs`) when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set, and in server memory otherwise. Prompts and answers are never saved. Each key belongs to the wallet in its `owner_wallet` column, and only that wallet can list or revoke it. **Run `supabase/migrations/20261223000000_api_key_owner_wallet.sql` in Supabase's SQL editor before deploying**; without the column, `/api/v1/keys` answers 503. Keys made before it keep working but have no owner, so they can't be managed on the site.
+Keys and usage metadata are saved in Supabase (`triage_api_keys`, `triage_usage_logs`) when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set, and in server memory otherwise. Prompts and answers are never saved. Each key belongs to the wallet in its `owner_wallet` column, and only that wallet can list, edit or revoke it. **Run `supabase/migrations/20261223000000_api_key_owner_wallet.sql` in Supabase's SQL editor before deploying**; without the column, `/api/v1/keys` answers 503. Keys made before it keep working but have no owner, so they can't be managed on the site. A new setup also needs `supabase/migrations/20261223120000_api_key_model_stack.sql`, which adds the job, priorities and model columns.
 
 ### Limits
 
-- **Per IP address** (`src/proxy.ts`): 10 requests a minute to `POST /api/v1/router/execute`, 60 a minute to `POST /api/v1/router/simulate`, 60 a minute to `POST /api/v1/chat/completions`, and 60 a minute to all other `/api/v1` routes together. Every answer has `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers. Beyond that the answer is HTTP 429 with a `Retry-After` header.
-- **Site-wide** (`src/server/daily-cap.ts`): `DAILY_LIVE_REQUEST_CAP` requests a day on the server's key (default 200, resets at midnight UTC, `0` turns them off). Requests with a user's own key don't count. One request can try up to three models if the first ones fail, plus three free ones if credit runs out.
+- **Per IP address** (`src/proxy.ts`): 10 requests a minute to `POST /api/v1/router/execute`, 60 a minute to `POST /api/v1/router/simulate`, 60 a minute to `POST /api/v1/chat/completions`, 60 a minute to `POST /api/v1/router/recommend`, and 60 a minute to all other `/api/v1` routes together. Every answer has `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers. Beyond that the answer is HTTP 429 with a `Retry-After` header.
+- **Site-wide** (`src/server/daily-cap.ts`): `DAILY_LIVE_REQUEST_CAP` requests a day on the server's key (default 200, resets at midnight UTC, `0` turns them off). Requests with a user's own key don't count. One request can try up to three models if the first ones fail, plus three free ones if credit runs out; a Preselected Stack key can try each model in its stack.
 
 **Before going public on Vercel:**
 
@@ -108,7 +114,8 @@ Keys and usage metadata are saved in Supabase (`triage_api_keys`, `triage_usage_
 - `src/lib/token.ts`: **placeholder** $TRIAGE tiers, simulated balances, the savings calculator and the zod schema for scam-test submissions.
 - `src/components/wallet/`: app-wide wallet provider and signed-in session, the nav Connect Wallet button and its menu, and the connect-and-verify dialog.
 - `src/components/token/`: wallet status card, savings calculator, scam-test form and submissions table.
-- `src/components/integrations/`: hub tabs, quickstart, key manager, MCP config, quote inspector, handshake trace, copy button and code block.
+- `src/lib/smart-router.ts`, `src/server/ranker.ts`, `src/server/key-stack.ts`: jobs, priorities and key-stack rules; ranking the live catalogue; checking a stack before it is saved.
+- `src/components/integrations/`: hub tabs, key builder, ranked models, saved keys, quickstart, MCP config, quote inspector, handshake trace, copy button and code block.
 - `src/components/router/`: playground header, comparison banner, composer, routing controls, decision inspector, streaming output, and the run/quota hooks.
 - `src/components/SiteNav.tsx`, `PageShell.tsx`, `Landing.tsx`: shared nav, inner-page frame, landing page.
 - `public/assets/img/`: logo mark, wordmark, main background.

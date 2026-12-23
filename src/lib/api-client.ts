@@ -16,6 +16,7 @@ import type {
   X402TestQuoteResponse,
 } from "@/types/triage";
 import type { ApiKeyRecord, CreateKeyResponse, ListKeysResponse } from "@/lib/integrations";
+import type { KeyStack, RecommendRequest, RecommendResponse } from "@/lib/smart-router";
 import type { TokenTierResponse } from "@/lib/token";
 import type { PayAsset } from "@/lib/x402";
 import { WALLET_REQUIRED, type NonceResponse, type SessionResponse, type VerifyRequest } from "@/lib/auth";
@@ -85,6 +86,11 @@ export function executeRouteApi(req: RouterExecuteRequest, signal?: AbortSignal)
   return request("/router/execute", { ...json("POST", req), signal });
 }
 
+/** Every model that fits a job, ranked. Needs no wallet. */
+export function recommendModels(req: RecommendRequest, signal?: AbortSignal): Promise<RecommendResponse> {
+  return request("/router/recommend", { ...json("POST", req), signal });
+}
+
 /** The test quote answers HTTP 402 on purpose: that's the x402 handshake's first step. */
 export function fetchTestQuote(asset: PayAsset): Promise<X402TestQuoteResponse> {
   return request(`/x402/test-quote?asset=${asset}`, {}, [402]);
@@ -98,8 +104,13 @@ export function listKeys(): Promise<ListKeysResponse> {
   return request("/keys");
 }
 
-export function createKey(name: string, spendCapUsd: number): Promise<CreateKeyResponse> {
-  return request("/keys", json("POST", { name, spendCapUsd }));
+export function createKey(body: { name: string; spendCapUsd: number } & Partial<KeyStack>): Promise<CreateKeyResponse> {
+  return request("/keys", json("POST", body));
+}
+
+/** Changes which models a key uses. The key itself stays the same. */
+export function updateKeyStack(id: string, stack: Partial<KeyStack>): Promise<ApiKeyRecord> {
+  return request(`/keys/${encodeURIComponent(id)}`, json("PATCH", stack));
 }
 
 export function revokeKey(id: string): Promise<ApiKeyRecord> {
