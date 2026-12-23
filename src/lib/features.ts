@@ -9,5 +9,5 @@
 /** Leaderboard page, and every link to or mention of it. */
 export const LEADERBOARD_ENABLED = process.env.NEXT_PUBLIC_ENABLE_LEADERBOARD === "true";
 
-/** Phase 2: token page, wallet button, discounts and paying with $TRIAGE. */
+/** Phase 2: token page, demo wallet, discounts and paying with $TRIAGE. */
 export const PHASE2_TOKEN_ENABLED = process.env.NEXT_PUBLIC_ENABLE_PHASE2_TOKEN === "true";

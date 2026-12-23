@@ -13,6 +13,9 @@
  * If OPENROUTER_API_KEY is out of credit, a free model answers and `note` says
  * so. That never happens on a user's own key: they get the error instead.
  *
+ * Needs a signed-in wallet (401 wallet_required otherwise). Apps and bots use
+ * /api/v1/chat/completions with an API key instead.
+ *
  * The secret shield runs before anything else sees the prompt. The user's key
  * and prompt are never stored or logged.
  */
@@ -21,6 +24,7 @@ import { z } from "zod";
 import type { ByokProvider, RouterExecuteRequest } from "@/types/triage";
 import { apiError, parseJsonBody } from "@/lib/api";
 import { routingPolicies } from "@/lib/mock-data";
+import { requireWallet } from "@/server/auth";
 import { DailyCapError } from "@/server/daily-cap";
 import { executeRoute, ModelChoiceError } from "@/server/live-router";
 import { PROVIDER_LABELS, ProviderError, type FailureKind } from "@/server/providers";
@@ -96,6 +100,9 @@ function capFailure({ kind, retryAfterSeconds }: DailyCapError) {
 }
 
 export async function POST(req: Request) {
+  const auth = requireWallet(req);
+  if ("response" in auth) return auth.response;
+
   const parsed = await parseJsonBody(req, executeSchema);
   if ("response" in parsed) return parsed.response;
   const { byokKey, byokProvider, ...body } = parsed.data;

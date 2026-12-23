@@ -6,6 +6,9 @@ import type { ByokProvider } from "@/types/triage";
 import { LEADERBOARD_ENABLED } from "@/lib/features";
 import { defaultRoutingPolicy } from "@/lib/mock-data";
 import type { StarterPrompt } from "@/lib/router-mock";
+import { useWallet } from "@/components/wallet/useWallet";
+import { useWalletDialog } from "@/components/wallet/WalletProvider";
+import { useWalletSession } from "@/components/wallet/WalletSession";
 import PlaygroundHeader from "./PlaygroundHeader";
 import ModelCompareBanner from "./ModelCompareBanner";
 import PromptComposer from "./PromptComposer";
@@ -21,6 +24,12 @@ const STACKED_MAX = 960;
 export default function RouterPlayground() {
   const compareId = useSearchParams().get("model");
   const [bannerOpen, setBannerOpen] = useState(true);
+
+  const session = useWalletSession();
+  const { openWallet } = useWalletDialog();
+  const { connected, isDemo } = useWallet();
+  /** Set while signed out: what the run button does instead of running. */
+  const unlockLabel = session.address || session.loading ? null : connected && !isDemo ? "Verify Wallet" : "Connect Wallet";
 
   const [prompt, setPrompt] = useState("");
   const [policyId, setPolicyId] = useState(defaultRoutingPolicy.id);
@@ -44,11 +53,11 @@ export default function RouterPlayground() {
   // A run on the user's own key doesn't use up the sandbox's runs.
   const ownKey = liveMode && byokKey.trim().length > 0;
   const limitReached = !ownKey && quota.remaining <= 0;
-  const canRun = prompt.trim().length > 0 && !busy && !limitReached;
+  const canRun = prompt.trim().length > 0 && !busy && !limitReached && !!session.address;
 
   const run = useCallback(
     (text: string) => {
-      if (!text.trim() || busy || limitReached) return;
+      if (!text.trim() || busy || limitReached || !session.address) return;
       start(text, liveMode ? { byokKey: byokKey.trim(), byokProvider } : null, ownKey ? undefined : consume);
       if (window.innerWidth <= STACKED_MAX) {
         requestAnimationFrame(() =>
@@ -56,12 +65,13 @@ export default function RouterPlayground() {
         );
       }
     },
-    [busy, limitReached, consume, start, ownKey, liveMode, byokKey, byokProvider],
+    [session.address, busy, limitReached, consume, start, ownKey, liveMode, byokKey, byokProvider],
   );
 
   const runStarter = (s: StarterPrompt) => {
     setPrompt(s.prompt);
-    run(s.prompt);
+    if (unlockLabel) openWallet();
+    else run(s.prompt);
   };
 
   const decided = phase !== "classifying" ? decision : null;
@@ -74,12 +84,27 @@ export default function RouterPlayground() {
         <ModelCompareBanner modelId={compareId} decision={decided} onDismiss={() => setBannerOpen(false)} />
       )}
 
+      {unlockLabel && (
+        <div className="rt-banner rt-gate">
+          <span className="status-dot" aria-hidden="true" />
+          <p className="rt-banner__text">
+            <strong>Connect your wallet to run prompts and save your private workspace.</strong> Look around freely;
+            signing in is free, with no gas and no transaction.
+          </p>
+          <button type="button" className="lb-btn-ghost" onClick={openWallet}>
+            {unlockLabel}
+          </button>
+        </div>
+      )}
+
       <div className="rt-grid">
         <div className="rt-col">
           <PromptComposer
             value={prompt}
             onChange={setPrompt}
             onRun={() => run(prompt)}
+            unlockLabel={unlockLabel}
+            onUnlock={openWallet}
             onStarter={runStarter}
             canRun={canRun}
             busy={busy}

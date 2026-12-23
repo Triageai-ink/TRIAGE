@@ -9,6 +9,7 @@
  * fallbacks, cost, savings and the reason. SIMULATED: it uses the same
  * sample data and logic as the playground and calls no real model. Prompts
  * that look like they contain a wallet secret are refused, as in /execute.
+ * Needs a signed-in wallet (401 wallet_required otherwise).
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -16,6 +17,7 @@ import type { RouteDecision, RouterSimulateRequest } from "@/types/triage";
 import { routingPolicies } from "@/lib/mock-data";
 import { newRequestId, simulateRoute } from "@/lib/router-sim";
 import { apiError, parseJsonBody } from "@/lib/api";
+import { requireWallet } from "@/server/auth";
 import { findSecret, SECRET_MESSAGES } from "@/server/secret-shield";
 
 /** Same limit as the playground's prompt box (PROMPT_MAX in PromptComposer). */
@@ -35,6 +37,9 @@ const simulateSchema = z.object({
 }) satisfies z.ZodType<RouterSimulateRequest, unknown>;
 
 export async function POST(req: Request) {
+  const auth = requireWallet(req);
+  if ("response" in auth) return auth.response;
+
   const parsed = await parseJsonBody(req, simulateSchema);
   if ("response" in parsed) return parsed.response;
 

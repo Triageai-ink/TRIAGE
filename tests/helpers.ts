@@ -1,9 +1,15 @@
 import { vi } from "vitest";
+import { createSession, SESSION_COOKIE } from "@/server/auth";
 
 export const post = (body: unknown, headers: Record<string, string> = {}) =>
   new Request("http://localhost/api", { method: "POST", body: JSON.stringify(body), headers });
 export const get = (query = "", headers: Record<string, string> = {}) =>
   new Request(`http://localhost/api${query}`, { headers });
+
+/** A lowercase 0x address made from any short name, so each test can have its own wallet. */
+export const wallet = (name: string) => `0x${Buffer.from(name).toString("hex").padEnd(40, "0").slice(0, 40)}`;
+/** Request headers of a browser signed in with that wallet. */
+export const signedIn = (address: string) => ({ Cookie: `${SESSION_COOKIE}=${createSession(address)}` });
 
 export interface SentRequest {
   url: string;

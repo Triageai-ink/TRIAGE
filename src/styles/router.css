@@ -21,6 +21,9 @@
 .rt-banner .status-dot { margin-top: 7px; }
 .rt-banner__text { flex: 1; margin: 0; }
 .rt-banner strong { font-weight: 600; }
+.rt-gate { align-items: center; }
+.rt-gate .status-dot { margin-top: 0; }
+.rt-gate .lb-btn-ghost { flex: none; }
 .rt-icon-btn {
   flex: none;
   width: 28px;
@@ -380,6 +383,9 @@
   .rt-panel, .rt-grid > * { width: 100%; }
 }
 @media (max-width: 600px) {
+  .rt-gate { flex-wrap: wrap; }
+  .rt-gate .rt-banner__text { flex-basis: calc(100% - 40px); }
+  .rt-gate .lb-btn-ghost { width: 100%; }
   .rt-panel { padding: 16px; }
   .rt-composer__kbd, .rt-panel__hint { display: none; }
   .rt-mode { margin-right: 0; margin-left: auto; }

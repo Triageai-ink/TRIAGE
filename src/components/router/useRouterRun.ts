@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ByokProvider, RouteDecision, RouterSimulateRequest } from "@/types/triage";
 import { newRequestId, simulateRoute } from "@/lib/router-sim";
 import { mockResponse } from "@/lib/router-mock";
+import { WALLET_REQUIRED } from "@/lib/auth";
 import { ApiClientError, executeRouteApi, simulateRouteApi } from "@/lib/api-client";
 
 export type RunPhase = "idle" | "classifying" | "failover" | "streaming" | "done" | "stopped" | "error";
@@ -41,6 +42,9 @@ export const SANDBOX_TOKEN_CAP = 512;
 /** The server refused the prompt because it looks like it contains a wallet secret. */
 const isShielded = (err: unknown) => err instanceof ApiClientError && err.code === "secret_detected";
 
+/** No wallet is signed in, or its session ran out. */
+const isLocked = (err: unknown) => err instanceof ApiClientError && err.code === WALLET_REQUIRED;
+
 type RunMeta = { requestId: string; decidedAt: string };
 
 /**
@@ -48,7 +52,7 @@ type RunMeta = { requestId: string; decidedAt: string };
  * decision keeps that request's id and time (a settings change re-prices the
  * same request). If the server can't be reached, the same logic runs in the
  * browser so the playground keeps working. Returns null when aborted, and
- * throws when the secret shield refuses the prompt.
+ * throws when the secret shield refuses the prompt or no wallet is signed in.
  */
 async function decide(
   prompt: string,
@@ -61,7 +65,7 @@ async function decide(
     return meta ? { ...d, ...meta } : d;
   } catch (err) {
     if (signal?.aborted) return null;
-    if (isShielded(err)) throw err;
+    if (isShielded(err) || isLocked(err)) throw err;
     console.warn("Router API unavailable; using the in-browser simulation instead.", err);
     return simulateRoute(
       { prompt, ...settings },
@@ -179,14 +183,14 @@ export function useRouterRun(settings: RunSettings) {
       });
       setPhase("done");
     } catch (err) {
-      if (!isShielded(err)) onCounted?.();
+      if (!isShielded(err) && !isLocked(err)) onCounted?.();
       if (ctrl.signal.aborted || seq !== runSeq.current) return;
       setError(err instanceof ApiClientError ? err.message : "Something went wrong. Try again.");
       setPhase("error");
     }
   };
 
-  /** `onCounted` is called once the run counts towards the limit: never for a prompt the shield blocked. */
+  /** `onCounted` is called once the run counts towards the limit: never for a prompt the server refused. */
   const start = useCallback((prompt: string, options: LiveOptions = null, onCounted?: () => void) => {
     clearTimers();
     const seq = ++runSeq.current;

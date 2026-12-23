@@ -9,7 +9,7 @@ import { resetCounters } from "@/server/counters";
 import { db } from "@/server/db";
 import { resetCatalogue } from "@/server/models";
 import { supabaseHeaders } from "@/server/supabase";
-import { get, json, mockProviders, post, type SentRequest } from "./helpers";
+import { get, json, mockProviders, post, signedIn, wallet, type SentRequest } from "./helpers";
 
 const DB_KEY = "sb_secret_service";
 const OWN = "sk-or-v1-users-own-key";
@@ -20,7 +20,7 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
 type Row = Record<string, unknown> & { id: string };
 
-/** Enough of PostgREST for our queries: eq, gte and lte filters, select, and returned rows. */
+/** Enough of PostgREST for our queries: eq filters, select, and returned rows. */
 function fakeSupabase() {
   const tables: Record<string, Row[]> = { triage_api_keys: [], triage_usage_logs: [] };
   const calls: { method: string; url: URL; headers: Record<string, string>; body?: Record<string, unknown> }[] = [];
@@ -41,9 +41,7 @@ function fakeSupabase() {
       rows = table.filter((r) =>
         [...url.searchParams].every(([col, f]) => {
           if (["select", "order", "limit"].includes(col)) return true;
-          const [, op, v] = f.match(/^(eq|gte|lte)\.(.*)$/)!;
-          const cell = String(r[col]);
-          return op === "eq" ? cell === v : op === "gte" ? cell >= v : cell <= v;
+          return String(r[col]) === f.match(/^eq\.(.*)$/)![1];
         }),
       );
       if (method === "PATCH") rows.forEach((r) => Object.assign(r, body));
@@ -94,7 +92,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const as = (id: string) => ({ "X-Triage-Owner": `owner_${id}` });
+const as = (id: string) => signedIn(wallet(id));
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 async function newKey(body: object = {}, owner = "gateway_1"): Promise<CreateKeyResponse> {
   const res = await createKey(post({ name: "Bot", ...body }, as(owner)));
@@ -128,7 +126,7 @@ describe.each(["supabase", "memory"])("API keys in %s", (store) => {
     if (store === "memory") vi.stubEnv("SUPABASE_URL", "");
   });
 
-  it("are created, listed, kept apart by owner, and revoked", async () => {
+  it("are created, listed, kept apart by wallet, and revoked", async () => {
     const [me, other] = [`${store}_me`, `${store}_other`];
     const { key, secret } = await newKey({}, me);
     expect(secret).toMatch(/^trg_sk_[0-9a-f]{32}$/);
@@ -152,10 +150,10 @@ describe.each(["supabase", "memory"])("API keys in %s", (store) => {
 });
 
 describe("key storage", () => {
-  it("saves only the hash of the key, under a valid UUID", async () => {
+  it("saves only the hash of the key, with a UUID and the owner's lowercase wallet", async () => {
     const { secret } = await newKey();
-    expect(supa.tables.triage_api_keys[0]).toMatchObject({ key_hash: sha256(secret), spend_cap_usd: 5, revoked: false });
-    expect(supa.tables.triage_api_keys[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(supa.tables.triage_api_keys[0]).toMatchObject({ owner_wallet: wallet("gateway_1"), key_hash: sha256(secret), spend_cap_usd: 5, revoked: false });
+    expect(supa.tables.triage_api_keys[0].id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(JSON.stringify([supa.tables, supa.calls])).not.toContain(secret);
   });
 

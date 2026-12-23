@@ -32,18 +32,18 @@ const newestFirst = <T extends { createdAt?: string; submittedAt?: string }>(a: 
 
 class MemoryApiKeyStore implements ApiKeyStore {
   /** keyId → stored key, oldest first */
-  private rows = new Map<string, { ownerId: string; hash: string; record: ApiKeyRecord }>();
+  private rows = new Map<string, { wallet: string; hash: string; record: ApiKeyRecord }>();
 
-  private owned(ownerId: string, keyId: string) {
+  private owned(wallet: string, keyId: string) {
     const row = this.rows.get(keyId);
-    return row?.ownerId === ownerId ? row : undefined;
+    return row?.wallet === wallet ? row : undefined;
   }
 
-  async list(ownerId: string): Promise<ApiKeyRecord[]> {
-    return [...this.rows.values()].filter((r) => r.ownerId === ownerId).reverse().map((r) => copy(r.record));
+  async list(wallet: string): Promise<ApiKeyRecord[]> {
+    return [...this.rows.values()].filter((r) => r.wallet === wallet).reverse().map((r) => copy(r.record));
   }
 
-  async create(ownerId: string, { hash, ...key }: NewApiKey): Promise<ApiKeyRecord> {
+  async create(wallet: string, { hash, ...key }: NewApiKey): Promise<ApiKeyRecord> {
     const record: ApiKeyRecord = {
       ...key,
       id: crypto.randomUUID(),
@@ -53,17 +53,17 @@ class MemoryApiKeyStore implements ApiKeyStore {
       createdAt: new Date().toISOString(),
       lastUsedAt: null,
     };
-    this.rows.set(record.id, { ownerId, hash, record });
+    this.rows.set(record.id, { wallet, hash, record });
     return copy(record);
   }
 
-  async get(ownerId: string, keyId: string): Promise<ApiKeyRecord | null> {
-    const row = this.owned(ownerId, keyId);
+  async get(wallet: string, keyId: string): Promise<ApiKeyRecord | null> {
+    const row = this.owned(wallet, keyId);
     return row ? copy(row.record) : null;
   }
 
-  async revoke(ownerId: string, keyId: string): Promise<ApiKeyRecord | null> {
-    const row = this.owned(ownerId, keyId);
+  async revoke(wallet: string, keyId: string): Promise<ApiKeyRecord | null> {
+    const row = this.owned(wallet, keyId);
     if (!row) return null;
     row.record.revoked = true;
     return copy(row.record);

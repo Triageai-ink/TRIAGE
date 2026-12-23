@@ -4,9 +4,9 @@
  *   GET  → { keys, activeCount, maxActiveKeys, persistent }     list your keys
  *   POST { name, spendCapUsd? } → 201 { key, secret }           create one
  *
- * Every request needs the X-Triage-Owner header (a stand-in for sign-in; see
- * readOwner in src/lib/api.ts). The full key is returned once, at creation.
- * Only its SHA-256 hash is stored, and the hash is never returned.
+ * Needs a signed-in wallet (401 wallet_required otherwise), and only ever
+ * touches that wallet's keys. The full key is returned once, at creation. Only
+ * its SHA-256 hash is stored, and the hash is never returned.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
@@ -19,7 +19,8 @@ import {
   type CreateKeyResponse,
   type ListKeysResponse,
 } from "@/lib/integrations";
-import { parseJsonBody, readOwner, apiError, storageError } from "@/lib/api";
+import { parseJsonBody, apiError, storageError } from "@/lib/api";
+import { requireWallet } from "@/server/auth";
 import { db, isPersistent } from "@/server/db";
 
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -37,11 +38,11 @@ const createSchema = z.strictObject({
 });
 
 export async function GET(req: Request) {
-  const owner = readOwner(req);
+  const owner = requireWallet(req);
   if ("response" in owner) return owner.response;
 
   try {
-    const keys = await db.apiKeys.list(owner.ownerId);
+    const keys = await db.apiKeys.list(owner.wallet);
     const body: ListKeysResponse = {
       keys,
       activeCount: keys.filter((k) => !k.revoked).length,
@@ -55,14 +56,14 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const owner = readOwner(req);
+  const owner = requireWallet(req);
   if ("response" in owner) return owner.response;
   const parsed = await parseJsonBody(req, createSchema);
   if ("response" in parsed) return parsed.response;
   const { name, spendCapUsd } = parsed.data;
 
   try {
-    const active = (await db.apiKeys.list(owner.ownerId)).filter((k) => !k.revoked);
+    const active = (await db.apiKeys.list(owner.wallet)).filter((k) => !k.revoked);
     if (active.length >= MAX_ACTIVE_KEYS) {
       return apiError(409, "key_limit_reached", `You can have up to ${MAX_ACTIVE_KEYS} active keys. Revoke one to create another.`);
     }
@@ -72,7 +73,7 @@ export async function POST(req: Request) {
     }
 
     const secret = KEY_PREFIX + randomBytes(16).toString("hex");
-    const key = await db.apiKeys.create(owner.ownerId, {
+    const key = await db.apiKeys.create(owner.wallet, {
       name,
       prefix: `${secret.slice(0, KEY_PREFIX.length + 4)}...`,
       hash: createHash("sha256").update(secret).digest("hex"),

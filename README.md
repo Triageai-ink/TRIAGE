@@ -20,8 +20,8 @@ npm run dev
 | --- | --- |
 | `/` | Landing: logo intro → welcome (ENTER) → main screen. The intro plays once per browser session; `/#welcome` and `/#main` link straight to a screen. |
 | `/leaderboard` | *Off by default, see [Launch switches](#launch-switches).* Crypto Trap Leaderboard. Filters, search, sort and the open model live in the URL (`?category=&q=&sort=&dir=&model=`), so any view can be shared. |
-| `/playground` | Smart Router Playground: starter prompts, policy / $TRIAGE discount / failover controls, routing-decision inspector and streamed response. Runs are simulated by default (10 per session); **Run Live Prompt** sends the prompt to a real model, with an optional key of your own; `?model=<id>` from the leaderboard shows a comparison banner. |
-| `/integrations` | Integrations Hub, tabs synced to `?tab=api\|mcp\|x402`: OpenAI-compatible quickstart (TypeScript, Python, cURL) and a live API-key manager; MCP config builder for Cursor, Claude Desktop or a custom agent; and an x402 handshake inspector (USDC on Base or $TRIAGE). MCP and payment traces are still simulated. |
+| `/playground` | Smart Router Playground: starter prompts, policy / $TRIAGE discount / failover controls, routing-decision inspector and streamed response. Runs are simulated by default (10 per session); running anything needs a [signed-in wallet](#wallet-sign-in). **Run Live Prompt** sends the prompt to a real model, with an optional key of your own; `?model=<id>` from the leaderboard shows a comparison banner. |
+| `/integrations` | Integrations Hub, tabs synced to `?tab=api\|mcp\|x402`: OpenAI-compatible quickstart (TypeScript, Python, cURL) and a live API-key manager (needs a [signed-in wallet](#wallet-sign-in)); MCP config builder for Cursor, Claude Desktop or a custom agent; and an x402 handshake inspector (USDC on Base or $TRIAGE). MCP and payment traces are still simulated. |
 | `/token` | *Off by default, see [Launch switches](#launch-switches).* $TRIAGE token page: wallet status and discount tier (25% Starter, 30% Builder, 35% Scale), a savings calculator that works without a wallet, and a scam-test submission form with a Submissions & Rewards table and simulated claims. Balances, thresholds, submissions and claims are sandbox data. |
 
 ## Launch switches
@@ -31,9 +31,25 @@ Both are off unless set to `true`, in `.env.local` or your host's settings. They
 | Variable | While it's off |
 | --- | --- |
 | `NEXT_PUBLIC_ENABLE_LEADERBOARD` | No links to the leaderboard, and `/leaderboard` redirects to `/`. |
-| `NEXT_PUBLIC_ENABLE_PHASE2_TOKEN` | No $TRIAGE mentions, discounts or wallet button, x402 quotes are USDC only, and `/token` redirects to `/`. The nav shows a "Coming Soon" teaser instead. |
+| `NEXT_PUBLIC_ENABLE_PHASE2_TOKEN` | No $TRIAGE mentions, discounts or demo wallet, x402 quotes are USDC only, and `/token` redirects to `/`. The nav shows a "Coming Soon" teaser instead. |
 
 The API routes behind them (`/api/v1/leaderboard`, `/api/v1/token/tier`, `/api/v1/bounties/submissions`) keep answering either way.
+
+## Wallet sign-in
+
+Every page can be browsed freely. Running prompts in the playground and managing API keys need a signed-in wallet: connect one, then sign a free message. No gas, no third-party keys.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/v1/auth/nonce` | `{ nonce, expiresAt }`. Signed by the server, works once, for five minutes. |
+| `POST /api/v1/auth/verify` | `{ message, signature }`: an EIP-4361 message for this site signed with `personal_sign`. Sets the session cookie (HttpOnly, Secure, SameSite=Lax, 7 days). |
+| `GET /api/v1/auth/session` | `{ authenticated, address }` |
+| `POST /api/v1/auth/logout` | Clears the cookie. |
+
+- `/api/v1/keys`, `/api/v1/router/simulate` and `/api/v1/router/execute` answer 401 `wallet_required` without a session (`requireWallet` in `src/server/auth.ts`). `/api/v1/chat/completions` takes API keys, not cookies.
+- Sessions are signed with `AUTH_SESSION_SECRET`, or `SUPABASE_SERVICE_ROLE_KEY` if that's blank. With neither, a public default is used, which is only fit for local development.
+- Only ordinary wallet accounts can sign in. Smart-contract wallets (ERC-1271) would need an RPC call to check.
+- Nonces are single-use across server instances only with Redis set up (see [Limits](#limits)).
 
 ## Live AI
 
@@ -62,7 +78,7 @@ One `trg_sk_...` key, created on `/integrations`, works with any OpenAI SDK at `
 - **Streaming**: `stream: true` works, but the answer arrives in one piece.
 - **Errors** use OpenAI's format: 401 missing, invalid or revoked key; 402 spend cap reached; 400 `secret_detected`.
 
-Keys and usage metadata are saved in Supabase (`triage_api_keys`, `triage_usage_logs`) when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set, and in server memory otherwise. Prompts and answers are never saved. There are no accounts yet: each browser has a random owner id, and `triage_api_keys.id` must be a `uuid` (or text) column because the owner is encoded in it (`src/server/db/supabase.ts`).
+Keys and usage metadata are saved in Supabase (`triage_api_keys`, `triage_usage_logs`) when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set, and in server memory otherwise. Prompts and answers are never saved. Each key belongs to the wallet in its `owner_wallet` column, and only that wallet can list or revoke it. **Run `supabase/migrations/20261223000000_api_key_owner_wallet.sql` in Supabase's SQL editor before deploying**; without the column, `/api/v1/keys` answers 503. Keys made before it keep working but have no owner, so they can't be managed on the site.
 
 ### Limits
 
@@ -87,10 +103,10 @@ Keys and usage metadata are saved in Supabase (`triage_api_keys`, `triage_usage_
 - `src/lib/integrations.ts`: API/MCP hosts (the MCP one is still a sandbox `.example` domain), quickstart snippets, MCP config builder, MCP tool list, and the zod schema for new API keys.
 - `src/lib/x402.ts`: **simulated** x402 flow on Base (`eip155:8453`): `X402Quote`, the base64 `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` payloads and the EIP-3009 typed data. The $TRIAGE token address and price are placeholders.
 - `src/lib/wallet.ts`: wagmi + viem config for Base (`eip155:8453`) and Ethereum. Browser wallets (MetaMask, Coinbase Wallet, Rabby…) are found via EIP-6963, with an injected fallback; no WalletConnect, so no projectId. Also wallet error messages for people.
-- `src/lib/demo-wallet.ts`: the **Demo Wallet** connector, a simulated public address for trying connected states without an extension. No keys, no signing.
+- `src/lib/demo-wallet.ts`: the **Demo Wallet** connector, a simulated public address for trying the token page without an extension. Only there while Phase 2 is on. No keys, no signing, so it can't sign in.
 - `src/components/home/`: the home main screen's $TRIAGE launch strip and the three integration cards. Flip `LAUNCH_STATUS` in `src/lib/token.ts` to `isLive: true` with the `contractAddress` at launch, and the strip switches to "Triage is Live" with a copyable address.
 - `src/lib/token.ts`: **placeholder** $TRIAGE tiers, simulated balances, the savings calculator and the zod schema for scam-test submissions.
-- `src/components/wallet/`: app-wide wallet provider, the nav Connect Wallet button and the connect/account dialog (with Switch to Base).
+- `src/components/wallet/`: app-wide wallet provider and signed-in session, the nav Connect Wallet button and its menu, and the connect-and-verify dialog.
 - `src/components/token/`: wallet status card, savings calculator, scam-test form and submissions table.
 - `src/components/integrations/`: hub tabs, quickstart, key manager, MCP config, quote inspector, handshake trace, copy button and code block.
 - `src/components/router/`: playground header, comparison banner, composer, routing controls, decision inspector, streaming output, and the run/quota hooks.
