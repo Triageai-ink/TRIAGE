@@ -4,7 +4,9 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useConnect, useConnectors, useDisconnect, type Connector } from "wagmi";
 import type { Address } from "viem";
 import { ApiClientError } from "@/lib/api-client";
-import { DEMO_CONNECTOR_ID, SUGGESTED_WALLETS, shortAddress, walletErrorMessage } from "@/lib/wallet";
+import { DEMO_CONNECTOR_ID, shortAddress, walletErrorMessage } from "@/lib/wallet";
+import { walletOptions } from "@/lib/wallet-list";
+import WalletList from "./WalletList";
 import { useWalletSession } from "./WalletSession";
 import { useWallet } from "./useWallet";
 
@@ -23,7 +25,7 @@ export default function WalletDialog({ open, onClose }: WalletDialogProps) {
   const connect = useConnect();
   const disconnect = useDisconnect();
   const [error, setError] = useState<string | null>(null);
-  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [signing, setSigning] = useState(false);
 
   // Open/close the native modal (focus trap, Esc and inert page for free)
@@ -36,15 +38,14 @@ export default function WalletDialog({ open, onClose }: WalletDialogProps) {
     } else if (!open && d.open) d.close();
   }, [open]);
 
-  // EIP-6963 wallets first; the generic injected one only when nothing announced itself
-  const browserWallets = useMemo(() => {
-    const announced = connectors.filter((c) => c.type === "injected" && c.id !== "injected");
-    if (announced.length) return announced;
-    const hasInjected = typeof window !== "undefined" && "ethereum" in window && Boolean(window.ethereum);
-    return hasInjected ? connectors.filter((c) => c.id === "injected") : [];
+  // Installed ones come from EIP-6963, or window.ethereum when nothing announced itself
+  const options = useMemo(
+    () => walletOptions(connectors, typeof window === "undefined" ? undefined : (window as { ethereum?: unknown }).ethereum),
     // Looked up again on opening, as some wallets add themselves late
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connectors, open]);
+    [connectors, open],
+  );
+  const installed = options.some((o) => o.connector);
   /** Only registered with Phase 2 on; see src/lib/wallet.ts. */
   const demo = connectors.find((c) => c.id === DEMO_CONNECTOR_ID);
 
@@ -61,9 +62,9 @@ export default function WalletDialog({ open, onClose }: WalletDialogProps) {
     }
   };
 
-  const doConnect = async (connector: Connector) => {
+  const doConnect = async (connector: Connector, key: string) => {
     setError(null);
-    setPendingId(connector.id);
+    setPendingKey(key);
     try {
       const { accounts, chainId } = await connect.mutateAsync({ connector });
       if (connector.id === DEMO_CONNECTOR_ID) onClose();
@@ -71,7 +72,7 @@ export default function WalletDialog({ open, onClose }: WalletDialogProps) {
     } catch (e) {
       setError(walletErrorMessage(e, "connect"));
     } finally {
-      setPendingId(null);
+      setPendingKey(null);
     }
   };
 
@@ -92,7 +93,7 @@ export default function WalletDialog({ open, onClose }: WalletDialogProps) {
         <div className="wl-dialog__panel">
           <div className="wl-dialog__head">
             <h2 id={`${id}-title`} className="wl-dialog__title">
-              {needsSignature ? "Verify your wallet" : browserWallets.length ? "Connect a wallet" : "Get a wallet"}
+              {needsSignature ? "Verify your wallet" : "Connect a wallet"}
             </h2>
             <button type="button" className="lb-drawer__close wl-dialog__close" onClick={onClose} aria-label="Close">
               ×
@@ -129,58 +130,12 @@ export default function WalletDialog({ open, onClose }: WalletDialogProps) {
             </>
           ) : (
             <>
-              {browserWallets.length > 0 ? (
-                <>
-                  <p className="wl-dialog__lede">
-                    Connect, then sign one free message. Your API keys and usage stay private to your wallet.
-                  </p>
-                  <ul className="wl-list" aria-label="Browser wallets">
-                    {browserWallets.map((c) => (
-                      <li key={c.uid}>
-                        <button
-                          type="button"
-                          className="wl-option"
-                          onClick={() => doConnect(c)}
-                          disabled={connect.isPending}
-                        >
-                          {"icon" in c && typeof c.icon === "string" ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img className="wl-option__icon" src={c.icon} alt="" />
-                          ) : (
-                            <span className="wl-option__icon wl-option__icon--blank" aria-hidden="true" />
-                          )}
-                          <span className="wl-option__name">{c.id === "injected" ? "Browser wallet" : c.name}</span>
-                          <span className="wl-option__meta">
-                            {pendingId === c.id ? "Confirm in wallet…" : "Detected"}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : (
-                <>
-                  <p className="wl-dialog__lede">
-                    We couldn’t find a crypto wallet in this browser. Install one of these, then reload this page. On
-                    a phone, open Triage in your wallet app’s built-in browser.
-                  </p>
-                  <ul className="wl-list" aria-label="Wallets to install">
-                    {SUGGESTED_WALLETS.map((s) => (
-                      <li key={s.name}>
-                        <a className="wl-option" href={s.href} target="_blank" rel="noopener noreferrer">
-                          <span className="wl-option__name">
-                            {s.name}
-                            <span className="wl-option__desc">{s.about}</span>
-                          </span>
-                          <span className="wl-option__meta">
-                            Install <span aria-hidden="true">↗</span>
-                          </span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
+              <p className="wl-dialog__lede">
+                {installed
+                  ? "Connect, then sign one free message. Your API keys and usage stay private to your wallet."
+                  : "No wallet found in this browser. Install one, then reload this page. On a phone, open Triage in your wallet app’s built-in browser."}
+              </p>
+              <WalletList options={options} pendingKey={pendingKey} disabled={connect.isPending} onConnect={(o) => doConnect(o.connector, o.key)} />
 
               {demo && !w.isDemo && (
                 <>
@@ -190,7 +145,7 @@ export default function WalletDialog({ open, onClose }: WalletDialogProps) {
                   <button
                     type="button"
                     className="wl-option wl-option--demo"
-                    onClick={() => doConnect(demo)}
+                    onClick={() => doConnect(demo, demo.id)}
                     disabled={connect.isPending}
                   >
                     <span className="wl-option__icon wl-option__icon--demo" aria-hidden="true">

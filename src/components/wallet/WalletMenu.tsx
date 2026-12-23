@@ -83,7 +83,7 @@ export default function WalletMenu({ address, demo = false }: { address: string;
             <li>
               <strong>Payment Ready (USDC)</strong>
               <span>
-                For x402 on Base, still in preview. Nothing is charged.
+                Pays for model credits on Base. You approve every payment in your wallet.
                 {w.connected && w.chainId !== DEFAULT_CHAIN.id && (
                   <>
                     {" "}

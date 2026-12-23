@@ -36,7 +36,7 @@ export interface TrapCategoryScores {
 
 /** One row of the Crypto Trap Leaderboard. */
 export interface LeaderboardModel {
-  /** URL-safe id, used for /playground?model=<id>. */
+  /** URL-safe id, used for /leaderboard?model=<id>. */
   id: string;
   name: string;
   provider: string;

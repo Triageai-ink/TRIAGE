@@ -178,8 +178,8 @@ export default function ModelDrawer({ model, rank, onClose }: ModelDrawerProps) 
             </div>
 
             <div className="lb-drawer__foot">
-              <Link className="btn-enter lb-drawer__cta" href={`/playground?model=${encodeURIComponent(m.id)}`}>
-                Test in Playground
+              <Link className="btn-enter lb-drawer__cta" href="/router">
+                Open Router
               </Link>
             </div>
           </>

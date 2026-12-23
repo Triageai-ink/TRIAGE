@@ -9,8 +9,12 @@ const hiddenPages = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  // Temporary redirects, so browsers don't remember them after launch.
-  redirects: async () => hiddenPages.map((source) => ({ source, destination: "/", permanent: false })),
+  // Temporary redirects (HTTP 307), so browsers don't remember them after launch.
+  redirects: async () => [
+    // The playground's code also stays in the repo; the Router page took its place.
+    { source: "/playground", destination: "/router", permanent: false },
+    ...hiddenPages.map((source) => ({ source, destination: "/", permanent: false })),
+  ],
 };
 
 export default nextConfig;

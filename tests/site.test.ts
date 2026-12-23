@@ -1,0 +1,149 @@
+/** What the pages say and link to, rendered on the server like a first visit. */
+import { readdirSync, readFileSync } from "node:fs";
+import { createElement, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import DocsPage from "@/app/docs/page";
+import IntegrationsPage from "@/app/integrations/page";
+import HomePage from "@/app/page";
+import RouterPage from "@/app/router/page";
+import WalletList from "@/components/wallet/WalletList";
+import WalletProvider from "@/components/wallet/WalletProvider";
+import { WALLET_LOGOS } from "@/components/wallet/wallet-logos";
+import { API_BASE_URL } from "@/lib/integrations";
+import { PLATFORMS, readTab } from "@/lib/platforms";
+import { WALLETS, walletOptions } from "@/lib/wallet-list";
+
+const nav = vi.hoisted(() => ({ path: "/", query: "" }));
+vi.mock("next/navigation", () => ({ usePathname: () => nav.path, useSearchParams: () => new URLSearchParams(nav.query) }));
+
+const html = (el: ReactElement) => renderToStaticMarkup(el);
+function page(path: string, Page: () => ReactElement, query = "") {
+  Object.assign(nav, { path, query });
+  return html(createElement(WalletProvider, null, createElement(Page)));
+}
+const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+const PAGES: [string, () => ReactElement][] = [["/", HomePage], ["/router", RouterPage], ["/integrations", IntegrationsPage], ["/docs", DocsPage]];
+
+describe("every page", () => {
+  it.each(PAGES)("%s has the nav in order, no $TRIAGE, no slang and no dead links", (path, Page) => {
+    const out = page(path, Page);
+    const primary = out.match(/<nav class="nav__links".*?<\/nav>/)![0];
+    expect(text(primary).trim()).toBe("Home Router Integrations Docs Coming Soon");
+    expect(out.indexOf("Connect Wallet", out.indexOf(primary))).toBeGreaterThan(0);
+    expect(out).not.toContain("$TRIAGE ");
+    expect(text(out)).not.toMatch(/\bdevs?\b|playground/i);
+
+    const routes = new Set(PAGES.map(([p]) => p));
+    for (const [, href] of out.matchAll(/<a\b[^>]*? href="([^"]+)"/g)) {
+      if (href.startsWith("#")) expect(out).toContain(`id="${href.slice(1)}"`);
+      else if (href.startsWith("/")) expect(routes).toContain(href.split(/[?#]/)[0]);
+      else expect(href).toMatch(/^https:\/\//);
+    }
+  });
+
+  it("never uses the slang anywhere in the source", () => {
+    const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f));
+    expect(files.length).toBeGreaterThan(50);
+    for (const f of files) expect(readFileSync(`src/${f}`, "utf8"), f).not.toMatch(/\bdevs\b/i);
+  });
+});
+
+describe("/", () => {
+  it("has the new tagline under the logo", () => {
+    expect(page("/", HomePage)).toContain('<p class="welcome__tagline">Unified AI models in one key, smart routing built for developers</p>');
+  });
+
+  it("shows three cards, and only the first is a link", () => {
+    const list = page("/", HomePage).match(/<ul class="hm-features__list">.*?<\/ul>/)![0];
+    const cards = list.split("<li>").slice(1);
+    expect(cards).toHaveLength(3);
+    expect(cards[0]).toContain('href="/router"');
+    expect(text(cards[0])).toContain("Unified API / Smart Router Pick up to 10 models, route automatically, and combine them into one key. Open");
+    [2, 3].forEach((n, i) => {
+      expect(text(cards[i + 1])).toContain(`Phase ${n} Coming soon. Stay tuned.`);
+      expect(cards[i + 1]).not.toContain("href");
+    });
+    expect(list).not.toContain("Wallet Shield");
+  });
+});
+
+describe("/router", () => {
+  const out = page("/router", RouterPage);
+  it("is the key builder and nothing else", () => {
+    for (const t of ["Smart Router · Unified API", "One Key. Your Stack.", "Pick up to 10 models. Route automatically. Plug in anywhere.", "What are you building?", "Pick your priorities", "Auto Route", "Preselected Stack"]) {
+      expect(text(out)).toContain(t);
+    }
+    expect(out).not.toMatch(/MCP|x402|role="tab"/);
+  });
+});
+
+describe("/integrations", () => {
+  it("covers every platform with something to copy, and links to the Router", () => {
+    const out = page("/integrations", IntegrationsPage);
+    for (const t of ["Plug Triage Into Anything.", "Drop one base URL and key into your favorite tools in 60 seconds.", "Need a key?", "Build one in Router"]) expect(text(out)).toContain(t);
+    expect(out.match(/role="tab"/g)).toHaveLength(6);
+    for (const p of PLATFORMS.filter((x) => x.id !== "preview")) {
+      const code = p.steps.flatMap((s) => s.copy ?? []).map((c) => c.code).join("\n");
+      expect(code, p.id).toContain(API_BASE_URL);
+      expect(code, p.id).toContain("triage/auto");
+      expect(code, p.id).not.toContain(".example");
+    }
+  });
+
+  it("opens the tab in the address, including older MCP and x402 links", () => {
+    expect(readTab(null)).toEqual({ platform: "cursor", preview: "mcp" });
+    expect(readTab("api").platform).toBe("cursor");
+    expect(readTab("bots").platform).toBe("bots");
+    expect(readTab("mcp")).toEqual({ platform: "preview", preview: "mcp" });
+    expect(readTab("x402")).toEqual({ platform: "preview", preview: "x402" });
+    expect(page("/integrations", IntegrationsPage, "tab=python")).toMatch(/aria-selected="true"[^>]*>Python</);
+  });
+});
+
+describe("/docs", () => {
+  it("has every section and the fee table", () => {
+    const out = text(page("/docs", DocsPage));
+    for (const t of ["How Triage Works", "488 models", "API Reference", "POST /api/v1/chat/completions", "Security & Wallet Shield", "SHA-256", "Payments & Fees", "$27.50", "Terms of Service", "Privacy Policy", "Non-Custodial & Crypto Risk Disclaimer"]) {
+      expect(out).toContain(t);
+    }
+  });
+});
+
+describe("Connect Wallet", () => {
+  const connector = (id: string, name = id, icon?: string) => ({ id, uid: `u-${id}`, type: "injected", name, icon });
+  const render = (options: ReturnType<typeof walletOptions>) => html(createElement(WalletList, { options, pendingKey: null, disabled: false, onConnect: () => {} }));
+  const injected = connector("injected");
+
+  it("lists all six wallets with a real logo and an install link when none is found", () => {
+    const options = walletOptions([injected], undefined);
+    expect(options.map((o) => o.name)).toEqual(["MetaMask", "Rabby", "Coinbase Wallet", "Phantom", "Rainbow", "Brave Wallet"]);
+    const out = render(options);
+    expect(out.match(/<svg/g)).toHaveLength(6);
+    expect(out.match(/target="_blank" rel="noopener noreferrer"/g)).toHaveLength(6);
+    expect(out).not.toContain("Detected");
+  });
+
+  it("puts announced (EIP-6963) wallets first with a Detected pill", () => {
+    const options = walletOptions([injected, connector("app.phantom"), connector("com.other", "Other", "data:image/png;base64,AA")], {});
+    expect(options.slice(0, 3).map((o) => [o.name, !!o.connector])).toEqual([["Phantom", true], ["Other", true], ["MetaMask", false]]);
+    expect(options).toHaveLength(7);
+    const out = render(options);
+    expect(out.match(/Detected/g)).toHaveLength(2);
+    expect(out).toContain('src="data:image/png;base64,AA"');
+  });
+
+  it("recognises wallets that only set window.ethereum, even when they claim to be MetaMask", () => {
+    const first = (ethereum: object) => walletOptions([injected], ethereum)[0];
+    expect(first({ isMetaMask: true })).toMatchObject({ name: "MetaMask", connector: injected });
+    expect(first({ isMetaMask: true, isRabby: true })).toMatchObject({ name: "Rabby", connector: injected });
+    expect(first({ isMetaMask: true, isBraveWallet: true }).name).toBe("Brave Wallet");
+    expect(first({})).toMatchObject({ name: "Browser wallet", connector: injected });
+  });
+
+  it("gives every logo its own gradient ids", () => {
+    const ids = Object.values(WALLET_LOGOS).flatMap((svg) => [...svg.matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const w of WALLETS) expect(WALLET_LOGOS[w.id]).toMatch(/^<svg .*<\/svg>$/);
+  });
+});

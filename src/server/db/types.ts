@@ -3,10 +3,12 @@
  *
  * Routes only talk to these interfaces (through `db` in ./index.ts), never to
  * a particular storage engine. ./memory.ts implements all of them in server
- * memory; ./supabase.ts implements API keys and usage logs in Postgres.
+ * memory; ./supabase.ts implements API keys, usage logs and payments in
+ * Postgres.
  */
 import type { ScamTestSubmission, SubmissionStatus } from "@/types/triage";
 import type { ApiKeyRecord } from "@/lib/integrations";
+import type { PaymentRecord } from "@/lib/payments";
 import type { KeyStack } from "@/lib/smart-router";
 
 /* ------------------------------------------------------------------ */
@@ -59,6 +61,18 @@ export interface UsageLogStore {
 }
 
 /* ------------------------------------------------------------------ */
+/* USDC payments                                                       */
+/* ------------------------------------------------------------------ */
+
+/** Only for payments already checked on-chain. */
+export interface PaymentStore {
+  /** `txHash` is lowercase. */
+  findByTx(txHash: string): Promise<PaymentRecord | null>;
+  /** Throws if the transaction is already saved. */
+  create(payment: PaymentRecord): Promise<PaymentRecord>;
+}
+
+/* ------------------------------------------------------------------ */
 /* Scam-test bounty submissions                                        */
 /* ------------------------------------------------------------------ */
 
@@ -101,6 +115,7 @@ export interface RewardStore {
 export interface Database {
   apiKeys: ApiKeyStore;
   usageLogs: UsageLogStore;
+  payments: PaymentStore;
   submissions: SubmissionStore;
   rewards: RewardStore;
 }

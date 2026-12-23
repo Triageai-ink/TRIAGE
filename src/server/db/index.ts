@@ -1,14 +1,14 @@
 /**
  * The one place routes get storage from: `import { db } from "@/server/db"`.
  *
- * API keys and usage logs live in Supabase when SUPABASE_URL and
+ * API keys, usage logs and payments live in Supabase when SUPABASE_URL and
  * SUPABASE_SERVICE_ROLE_KEY are set, and in server memory otherwise (tests and
  * local development). Everything else is still in memory.
  */
 import { supabaseConfig } from "@/server/supabase";
 import type { Database } from "./types";
 import { createMemoryDatabase } from "./memory";
-import { supabaseApiKeys, supabaseUsageLogs } from "./supabase";
+import { supabaseApiKeys, supabasePayments, supabaseUsageLogs } from "./supabase";
 
 // Kept on globalThis so the data survives the dev server reloading files.
 const g = globalThis as typeof globalThis & { __triageDb?: Database };
@@ -26,6 +26,9 @@ export const db: Database = {
   },
   get usageLogs() {
     return isPersistent() ? supabaseUsageLogs : memory.usageLogs;
+  },
+  get payments() {
+    return isPersistent() ? supabasePayments : memory.payments;
   },
 };
 

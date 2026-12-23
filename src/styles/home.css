@@ -115,3 +115,28 @@
 @media (prefers-reduced-motion: reduce) {
   .hm-card, .hm-card:hover, .hm-card__arrow { transform: none !important; }
 }
+
+/* Phase 2 and 3: quiet, and not links */
+.hm-card--soon, .hm-card--soon:hover {
+  border-color: rgba(200, 170, 255, .08);
+  background: rgba(10, 7, 18, .55);
+  box-shadow: none;
+  transform: none;
+}
+.hm-card--soon .hm-card__title { color: #c4c1cf; }
+.hm-card__badge {
+  align-self: flex-start;
+  margin-bottom: 18px;
+  padding: 4px 12px;
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .04);
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: .04em;
+}
+@media (max-width: 760px) {
+  .hm-card--soon { grid-template-columns: minmax(0, 1fr) auto; }
+  .hm-card--soon .hm-card__badge { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin: 0; }
+  .hm-card--soon .hm-card__title, .hm-card--soon .hm-card__body { grid-column: 1; }
+}

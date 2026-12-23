@@ -10,6 +10,7 @@
  */
 import type { ScamTestSubmission } from "@/types/triage";
 import type { ApiKeyRecord } from "@/lib/integrations";
+import type { PaymentRecord } from "@/lib/payments";
 import type { KeyStack } from "@/lib/smart-router";
 import { scamSubmissions } from "@/lib/mock-data";
 import type {
@@ -18,6 +19,7 @@ import type {
   Database,
   NewApiKey,
   NewSubmission,
+  PaymentStore,
   RewardStore,
   SubmissionFilter,
   SubmissionStore,
@@ -94,6 +96,21 @@ class MemoryApiKeyStore implements ApiKeyStore {
 /** Usage logs are only worth keeping in a real database. */
 const noUsageLogs: UsageLogStore = { add: async () => {} };
 
+class MemoryPaymentStore implements PaymentStore {
+  private rows = new Map<string, PaymentRecord>();
+
+  async findByTx(txHash: string): Promise<PaymentRecord | null> {
+    const row = this.rows.get(txHash);
+    return row ? copy(row) : null;
+  }
+
+  async create(payment: PaymentRecord): Promise<PaymentRecord> {
+    if (this.rows.has(payment.txHash)) throw new Error("This transaction is already saved.");
+    this.rows.set(payment.txHash, copy(payment));
+    return copy(payment);
+  }
+}
+
 /* ------------------------------------------------------------------ */
 
 class MemorySubmissionStore implements SubmissionStore {
@@ -155,6 +172,7 @@ export function createMemoryDatabase(): Database {
   return {
     apiKeys: new MemoryApiKeyStore(),
     usageLogs: noUsageLogs,
+    payments: new MemoryPaymentStore(),
     submissions: new MemorySubmissionStore(scamSubmissions),
     rewards: new MemoryRewardStore(),
   };

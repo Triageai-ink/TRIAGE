@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useWalletSession } from "@/components/wallet/WalletSession";
 import { listKeys } from "@/lib/api-client";
@@ -8,7 +9,6 @@ import ApiKeysLocked from "./ApiKeysLocked";
 import KeyBuilder from "./KeyBuilder";
 import KeyReveal from "./KeyReveal";
 import KeysTable from "./KeysTable";
-import QuickstartCode from "./QuickstartCode";
 
 /** Everything here belongs to one wallet, so a new wallet starts from nothing. */
 interface WalletKeys {
@@ -30,7 +30,8 @@ const nothingYet = (owner: string | null): WalletKeys => ({
   revealed: null,
 });
 
-export default function ApiTab() {
+/** The Router page: build a key, then manage the ones you have. */
+export default function KeyManager() {
   const { loading, address } = useWalletSession();
   const [saved, setSaved] = useState(() => nothingYet(null));
   // Checked while rendering, so one wallet's keys are never on screen for the next
@@ -61,7 +62,8 @@ export default function ApiTab() {
         <KeyBuilder
           // Starts over with that key's choices when one is opened for editing
           key={state.editing?.id ?? "new"}
-          signedIn={!!address}
+          owner={address}
+          keys={state.keys}
           editing={state.editing}
           onCreated={(key, secret) => update((s) => ({ keys: [key, ...s.keys], revealed: { secret, name: key.name } }))}
           onUpdated={(key) => {
@@ -94,7 +96,12 @@ export default function ApiTab() {
         <ApiKeysLocked loading={loading} />
       )}
 
-      <QuickstartCode />
+      <p className="ig-next">
+        Got your key?{" "}
+        <Link className="link-quiet" href="/integrations">
+          Plug it into your app →
+        </Link>
+      </p>
     </div>
   );
 }

@@ -17,6 +17,7 @@ import type {
 } from "@/types/triage";
 import type { ApiKeyRecord, CreateKeyResponse, ListKeysResponse } from "@/lib/integrations";
 import type { KeyStack, RecommendRequest, RecommendResponse } from "@/lib/smart-router";
+import type { RecordPaymentRequest, RecordPaymentResponse } from "@/lib/payments";
 import type { TokenTierResponse } from "@/lib/token";
 import type { PayAsset } from "@/lib/x402";
 import { WALLET_REQUIRED, type NonceResponse, type SessionResponse, type VerifyRequest } from "@/lib/auth";
@@ -115,6 +116,11 @@ export function updateKeyStack(id: string, stack: Partial<KeyStack>): Promise<Ap
 
 export function revokeKey(id: string): Promise<ApiKeyRecord> {
   return request(`/keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** Saves a USDC payment for a key, once the server has checked it on Base. Safe to repeat. */
+export function recordPayment(body: RecordPaymentRequest): Promise<RecordPaymentResponse> {
+  return request("/payments/record", json("POST", body));
 }
 
 /* ------------------------------------------------------------------ */
