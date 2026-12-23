@@ -42,7 +42,7 @@ const RESPONSE = `{
 
 const ERROR = `{
   "error": {
-    "message": "This Triage API key has reached its spend cap.",
+    "message": "This Triage API key has used its full allowance.",
     "type": "insufficient_quota",
     "param": null,
     "code": "spend_cap_reached"
@@ -173,7 +173,7 @@ export default function DocsPage() {
               rows={[
                 ["400", <><C>invalid_request</C>: a field is missing or wrong. <C>secret_detected</C>: the prompt looks like it holds a seed phrase or private key.</>],
                 ["401", <><C>invalid_api_key</C>: the key is missing, wrong or revoked. <C>byok_rejected</C>: OpenRouter refused your own key.</>],
-                ["402", <><C>spend_cap_reached</C>: this key has used its credits. <C>byok_no_credit</C>: your OpenRouter account is out of credit.</>],
+                ["402", <><C>spend_cap_reached</C>: this key has used its full allowance. <C>free_key_only</C>: a free key asked for a paid model. <C>byok_no_credit</C>: your OpenRouter account is out of credit.</>],
                 ["404", <><C>model_not_found</C>: check the id at <C>GET /api/v1/models</C>.</>],
                 ["429", <><C>rate_limited</C>, <C>provider_rate_limited</C> or <C>daily_cap_reached</C>: wait for the <C>Retry-After</C> time if one is sent.</>],
                 ["502–504", <><C>provider_unavailable</C>, <C>provider_timeout</C> or <C>live_unavailable</C>: try again in a minute.</>],
@@ -219,8 +219,8 @@ export default function DocsPage() {
                 <strong>Free models:</strong> $0. If every model on your key is free, there is nothing to pay.
               </li>
               <li>
-                <strong>Paid models:</strong> buy prepaid credits in USDC on Base when you create the key. You approve the payment in
-                your own wallet.
+                <strong>Paid models:</strong> pay once for each key, in USDC on Base, when you create it. You choose the key’s usage
+                allowance and approve the payment in your own wallet.
               </li>
               <li>
                 <strong>Routing fee:</strong> {ROUTING_FEE_PERCENT}%, added on top and shown before you pay.
@@ -229,7 +229,7 @@ export default function DocsPage() {
             <table className="dc-table dc-table--num">
               <thead>
                 <tr>
-                  <th scope="col">Model credits</th>
+                  <th scope="col">Key usage allowance</th>
                   <th scope="col">Fee ({ROUTING_FEE_PERCENT}%)</th>
                   <th scope="col">Total USDC</th>
                 </tr>
@@ -248,15 +248,22 @@ export default function DocsPage() {
               </tbody>
             </table>
             <p>Your wallet also pays Base’s network fee, usually well under a cent, in ETH.</p>
-            <h3>Spend caps</h3>
+            <h3>Your wallet is the record</h3>
             <p>
-              Every key has a lifetime spend cap. On a paid key it equals the credits you bought. Once a key reaches its cap it stops
-              with <C>spend_cap_reached</C>. The cap is checked before each request, so requests already running can go slightly past
+              Each payment belongs to one API key. There is no Triage account balance to top up or share between keys. Reconnect the
+              wallet you paid with on the <Link href="/router">Router page</Link> and your keys are listed there, each with its used
+              and remaining allowance, e.g. “$0.00 / $25.00 used”.
+            </p>
+            <h3>Key usage allowance</h3>
+            <p>
+              A paid key can spend the allowance you paid for, and it doesn’t reset. Once it’s used up the key stops
+              with <C>spend_cap_reached</C>; create a new key to carry on. A free key has no allowance to use up, but only runs free
+              models. The allowance is checked before each request, so requests already running can go slightly past
               it.
             </p>
             <h3>Bring your own key</h3>
             <p>
-              With <C>X-OpenRouter-Key</C>, OpenRouter bills your own account and nothing is taken from your Triage credits.
+              With <C>X-OpenRouter-Key</C>, OpenRouter bills your own account and nothing is taken from your key’s allowance. This also lets a free key run paid models.
             </p>
           </Section>
 
@@ -297,7 +304,7 @@ export default function DocsPage() {
             <h3 id="risk">Non-Custodial &amp; Crypto Risk Disclaimer</h3>
             <ul>
               <li>Triage is non-custodial. It never holds your wallet, seed phrase or private keys and can’t move your funds.</li>
-              <li>Prepaid credits pay for AI usage. They aren’t a deposit, an investment or a token.</li>
+              <li>A payment buys AI usage for one API key. It isn’t a deposit, an investment or a token.</li>
               <li>Confirmed blockchain payments can’t be reversed. Check the amount, network and address before you approve.</li>
               <li>Crypto assets are volatile and you can lose everything. Smart contracts, wallets and networks can fail.</li>
               <li>Nothing from Triage or its models is financial, investment, legal or tax advice.</li>

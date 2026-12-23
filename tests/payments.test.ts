@@ -1,4 +1,4 @@
-/** Credit packs, the 10% fee, paying from the wallet, and POST /api/v1/payments/record. */
+/** Key usage amounts, the 10% fee, paying from the wallet, and POST /api/v1/payments/record. */
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import { POST as createKey } from "@/app/api/v1/keys/route";
 import { POST as record } from "@/app/api/v1/payments/record/route";
 import CheckoutSummary from "@/components/integrations/CheckoutSummary";
 import { createLabel } from "@/components/integrations/KeyBuilder";
-import { USDC_ADDRESS, paymentQuote, stackCost, treasuryWallet } from "@/lib/payments";
+import { USDC_ADDRESS, keySpendCap, paymentQuote, stackCost, treasuryWallet } from "@/lib/payments";
 import { pendingPayments, savePending, sendUsdc, waitForPayment } from "@/lib/usdc-checkout";
 import { json, post, signedIn, wallet } from "./helpers";
 
@@ -31,7 +31,7 @@ describe("amounts", () => {
     [5, 0.5, 5.5, "5500000"],
     [10, 1, 11, "11000000"],
     [25, 2.5, 27.5, "27500000"],
-  ])("$%d of credits has a 10%% fee of $%d and comes to $%d", (creditUsd, feeUsd, totalUsd, atomic) => {
+  ])("$%d of usage has a 10%% fee of $%d and comes to $%d", (creditUsd, feeUsd, totalUsd, atomic) => {
     expect(paymentQuote(creditUsd)).toEqual({ creditUsd, feeUsd, totalUsd, atomic: BigInt(atomic) });
   });
 
@@ -47,6 +47,13 @@ describe("amounts", () => {
     expect(stackCost([], models)).toBeNull();
   });
 
+  it("caps a key at $0 for free models, and at the chosen amount for paid ones", () => {
+    expect(keySpendCap("free", 25, false)).toBe(0);
+    for (const usd of [5, 10, 25]) expect(keySpendCap("paid", usd, false)).toBe(usd);
+    // Paid for, then switched to free models before the key was made: they keep what they paid for.
+    expect(keySpendCap("free", 10, true)).toBe(10);
+  });
+
   it("ignores a missing or unusable treasury address", () => {
     expect(treasuryWallet()).toBe(TREASURY);
     for (const bad of ["", "  ", "treasury.eth", `0x${"0".repeat(40)}`]) {
@@ -60,15 +67,18 @@ describe("the checkout summary", () => {
   const summary = (props: object) =>
     renderToStaticMarkup(createElement(CheckoutSummary, { cost: "paid", credit: 5, canPay: true, disabled: false, onCredit: () => {}, onUseFree: () => {}, ...props }));
 
-  it("shows credits, fee and total for paid models", () => {
+  it("shows the allowance, fee and total for paid models", () => {
     const out = summary({}).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-    expect(out).toContain("Model credits $5.00 Triage routing fee (10%) $0.50 Total due (USDC on Base) $5.50");
+    expect(out).toContain("Key usage allowance $5.00 Triage routing fee (10%) $0.50 Total due (USDC on Base) $5.50");
+    expect(out).toContain("Pay for this key");
+    expect(out).toContain("“$0.00 / $5.00 used”");
+    expect(out).not.toMatch(/credits/i);
     expect(out).not.toContain("USDC checkout activates");
     expect(summary({ credit: 25 })).toContain("$27.50");
   });
 
   it("shows $0 for free models, and a notice while there is no treasury", () => {
-    expect(summary({ cost: "free" })).toContain("$0 — Free tier");
+    expect(summary({ cost: "free" })).toContain("Free key — $0 due");
     expect(summary({ canPay: false })).toContain("USDC checkout activates as soon as the treasury wallet is configured — you can still create a free-tier key or use BYOK");
   });
 

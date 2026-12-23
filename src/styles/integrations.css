@@ -396,6 +396,7 @@
 .ig-build__hint { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; }
 .ig-build__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; grid-column: 1 / -1; }
 .ig-form.ig-build__bar { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); margin: 0; padding-top: 20px; border-top: 1px solid rgba(255, 255, 255, .06); }
+.ig-build__name { grid-column: 1 / -1; }
 
 .ig-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
 .ig-mode {
