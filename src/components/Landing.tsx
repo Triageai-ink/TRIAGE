@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PHASE2_TOKEN_ENABLED } from "@/lib/features";
 import SiteNav from "./SiteNav";
 import LaunchStatusStrip from "./home/LaunchStatusStrip";
-import IntegrationTrio from "./home/IntegrationTrio";
+import FeatureCards from "./home/FeatureCards";
 
 type Screen = "intro" | "welcome" | "main";
 const SCREENS: Screen[] = ["intro", "welcome", "main"];
@@ -119,7 +119,7 @@ export default function Landing() {
         <SiteNav onHome={() => show("welcome", true)} />
         <main className="content hm">
           {PHASE2_TOKEN_ENABLED && <LaunchStatusStrip />}
-          <IntegrationTrio />
+          <FeatureCards />
         </main>
       </section>
     </>
