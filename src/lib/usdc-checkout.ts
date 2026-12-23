@@ -1,5 +1,5 @@
 /**
- * Paying for credits from the browser: one USDC transfer on Base, sent by the
+ * Paying for a key from the browser: one USDC transfer on Base, sent by the
  * user's own wallet with eth_sendTransaction. The server checks it afterwards
  * (POST /api/v1/payments/record).
  */

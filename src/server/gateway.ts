@@ -9,8 +9,8 @@ import { ROUTER_MODEL } from "@/lib/integrations";
 import type { KeyStack } from "@/lib/smart-router";
 import { frontierBaseline, newRequestId, simulateRoute } from "@/lib/router-sim";
 import { countHostedRequest } from "@/server/daily-cap";
-import { ATTEMPT_TIMEOUT_MS, MAX_ATTEMPTS, TOTAL_TIMEOUT_MS, routerPicks, tryTargets, type Target } from "@/server/live-router";
-import { getCatalogue, MODEL_NAMES } from "@/server/models";
+import { ATTEMPT_TIMEOUT_MS, MAX_ATTEMPTS, TOTAL_TIMEOUT_MS, freeTargets, routerPicks, tryTargets, type Target } from "@/server/live-router";
+import { getCatalogue, isFreeModel, MODEL_NAMES } from "@/server/models";
 import { autoPicks, orderStack, type RequestNeeds } from "@/server/ranker";
 import { callOpenRouterChat, MAX_OUTPUT_TOKENS, ProviderError, type CompletionAnswer } from "@/server/providers";
 
@@ -36,21 +36,32 @@ const asTarget = (id: string): Target => ({ id, apiName: id });
  * A model asked for by name always wins. Otherwise the key's own stack decides:
  * its chosen models, or the best ones for its job and filters. Keys saved
  * without either use the prompt-by-prompt router and `policyId`.
+ *
+ * With `freeOnly`, paid models are left out, so there may be no targets at all.
  */
-export async function planRoute(model: string, needs: Omit<RequestNeeds, "tier">, policyId: string, key: KeyStack): Promise<GatewayRoute> {
+export async function planRoute(
+  model: string,
+  needs: Omit<RequestNeeds, "tier">,
+  policyId: string,
+  saved: KeyStack,
+  freeOnly = false,
+): Promise<GatewayRoute> {
+  const key: KeyStack = freeOnly ? { ...saved, filters: [...saved.filters, "free"] } : saved;
   const decision = simulateRoute(
     { prompt: needs.prompt, policyId, payWithTriage: false, simulateFailover: false },
     { requestId: newRequestId(), decidedAt: new Date().toISOString() },
   );
   const { tier } = decision;
-  if (!isAutoModel(model)) return { auto: false, stack: false, tier, targets: [asTarget(model)] };
+  const catalogue = await getCatalogue();
+  const allowed = (ids: string[]) => (freeOnly ? ids.filter((id) => isFreeModel(catalogue, id)) : ids).map(asTarget);
+  if (!isAutoModel(model)) return { auto: false, stack: false, tier, targets: allowed([model]) };
 
   if (key.routingMode === "preselected" && key.selectedModels.length) {
-    const ids = orderStack(await getCatalogue(), key.selectedModels, key, { ...needs, tier });
-    return { auto: false, stack: true, tier, targets: ids.map(asTarget) };
+    const ids = orderStack(catalogue, key.selectedModels, key, { ...needs, tier });
+    return { auto: false, stack: true, tier, targets: allowed(ids) };
   }
-  const picks = key.job || key.filters.length ? autoPicks(await getCatalogue(), key, { ...needs, tier }).map(asTarget) : [];
-  const targets = picks.length ? picks : routerPicks(decision, "openrouter");
+  const picks = key.job || key.filters.length ? allowed(autoPicks(catalogue, key, { ...needs, tier })) : [];
+  const targets = picks.length ? picks : freeOnly ? await freeTargets([]) : routerPicks(decision, "openrouter");
   return { auto: true, stack: false, tier, targets: targets.slice(0, MAX_ATTEMPTS) };
 }
 

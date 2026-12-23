@@ -214,7 +214,7 @@ export interface ApiKeyRecord extends KeyStack {
   name: string;
   /** Visible start of the key, e.g. "trg_sk_a1b2...". */
   prefix: string;
-  /** Total the key may spend. It doesn't reset. */
+  /** Total the key may spend. It doesn't reset. 0 is a free key: it only runs free models. */
   spendCapUsd: number;
   spentUsd: number;
   requestCount: number;
@@ -254,11 +254,7 @@ export const createKeySchema = z.object({
     .pipe(
       z
         .number()
-        .min(1, "The cap must be at least $1.")
+        .refine((v) => v === 0 || v >= 1, "The cap must be $0 for a free key, or at least $1.")
         .max(MAX_SPEND_CAP, `The cap can be at most $${MAX_SPEND_CAP.toLocaleString("en-US")}.`),
     ),
 });
-
-export function formatCap(usd: number): string {
-  return `$${usd.toLocaleString("en-US", { minimumFractionDigits: usd % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
-}

@@ -82,7 +82,7 @@ One `trg_sk_...` key, created on `/router`, works with any OpenAI SDK at `https:
 - **Images and audio**: `modalities`, `audio` and `image_config` are passed on to models that support them. Models that OpenRouter only serves through its separate image or video APIs can't be used.
 - **Zero-Log mode**: with an `X-OpenRouter-Key` header the request runs on the user's own OpenRouter key. No usage log is written and nothing is added to the key's spend; only its request count and last-used time change.
 - **Limits**: 60 requests a minute per key and per IP address, and the site-wide daily cap below. On the server's key, answers stop at 4,096 tokens and messages at 200,000 characters.
-- **Spend cap**: a lifetime total, checked before each request, so requests already running can take a key slightly past it.
+- **Spend cap**: a lifetime total, and `0` makes a free key that only runs free models on the server's key (402 `free_key_only` otherwise). It is checked before each request, so requests already running can take a key slightly past it.
 - **Streaming**: `stream: true` works, but the answer arrives in one piece.
 - **Errors** use OpenAI's format: 401 missing, invalid or revoked key; 402 spend cap reached; 400 `secret_detected`.
 
@@ -100,7 +100,7 @@ Keys and usage metadata are saved in Supabase (`triage_api_keys`, `triage_usage_
 
 ## Payments
 
-A key with a paid model in its stack asks for model credits on `/router`: $5, $10 or $25, plus a 10% routing fee, paid in USDC on Base from the user's own wallet. Free-only stacks cost $0. The credits become the key's spend cap.
+Users pay per key; there is no account balance. A key with a paid model in its stack asks for a usage allowance on `/router`: $5, $10 or $25, plus a 10% routing fee, paid once in USDC on Base from the user's own wallet. The allowance becomes the key's `spend_cap_usd`. Free-only stacks cost $0 and get a cap of 0. Signing in with the same wallet lists its keys with their used and remaining allowance.
 
 - Set `NEXT_PUBLIC_TREASURY_WALLET` to turn checkout on, then redeploy. While it's blank, the page shows a notice and no payment can be sent.
 - `POST /api/v1/payments/record` (signed-in wallet) takes `{ apiKeyId, creditUsd, txHash }`. The server reads the transaction on Base and only saves it if that wallet sent exactly the right USDC to the treasury. Sending the same payment twice is safe; using one payment for two keys is refused.

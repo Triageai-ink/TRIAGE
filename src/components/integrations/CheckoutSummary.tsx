@@ -29,7 +29,7 @@ export default function CheckoutSummary({ cost, credit, onCredit, canPay, paidTx
   if (cost === "free" && !paidTx) {
     return (
       <div className="ig-pay ig-pay--free" role="status">
-        <strong>$0 — Free tier</strong>
+        <strong>Free key — $0 due</strong>
         <span>Every model you’ve chosen is free to run.</span>
       </div>
     );
@@ -40,10 +40,10 @@ export default function CheckoutSummary({ cost, credit, onCredit, canPay, paidTx
     <section className="ig-pay" aria-labelledby={`${id}-h`}>
       <div className="ig-pay__head">
         <h3 id={`${id}-h`} className="ig-pay__title">
-          {paidTx ? "Payment sent" : "Add model credits"}
+          {paidTx ? "Payment sent" : "Pay for this key"}
         </h3>
         {!paidTx && (
-          <div className="ig-pay__packs" role="radiogroup" aria-label="Credit pack">
+          <div className="ig-pay__packs" role="radiogroup" aria-label="Key usage allowance">
             {CREDIT_PACKS.map((p) => (
               <label key={p} className={`lb-pill ig-pay__pack${credit === p ? " is-active" : ""}`}>
                 <input type="radio" className="sr-only" name={`${id}-pack`} checked={credit === p} disabled={disabled} onChange={() => onCredit(p)} />${p}
@@ -54,7 +54,7 @@ export default function CheckoutSummary({ cost, credit, onCredit, canPay, paidTx
       </div>
       <dl className="ig-pay__lines" aria-live="polite">
         <div>
-          <dt>Model credits</dt>
+          <dt>Key usage allowance</dt>
           <dd>{formatDollars(quote.creditUsd)}</dd>
         </div>
         <div>
@@ -68,14 +68,16 @@ export default function CheckoutSummary({ cost, credit, onCredit, canPay, paidTx
       </dl>
       {paidTx ? (
         <p className="ig-pay__note">
-          You won’t be charged again. Create your key to use these credits.{" "}
+          You won’t be charged again. Create your key to use this allowance.{" "}
           <a className="link-quiet" href={`https://basescan.org/tx/${paidTx}`} target="_blank" rel="noopener noreferrer">
             View payment
           </a>
         </p>
       ) : canPay ? (
         <p className="ig-pay__note">
-          Your credits set this key’s spend cap. Your wallet also pays a small Base network fee in ETH.{" "}
+          You pay once, straight from your wallet, for this API key only. There’s no Triage account balance to top up. Your wallet
+          is the record: reconnect it anytime and your paid keys appear in the list below with what each has used, e.g. “$0.00 /{" "}
+          {formatDollars(quote.creditUsd)} used”. Your wallet also pays a small Base network fee in ETH.{" "}
           <button type="button" className="ig-link" disabled={disabled} onClick={onUseFree}>
             Use free models instead
           </button>

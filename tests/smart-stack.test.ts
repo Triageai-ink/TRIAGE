@@ -289,6 +289,39 @@ describe.each(["memory", "supabase"])("key stacks in %s", (store) => {
   });
 });
 
+describe("free keys (a $0 spend cap)", () => {
+  const free = { spendCapUsd: 0 };
+
+  it.each([
+    ["Auto Route", { job: "coding" }],
+    ["no job or priorities", {}],
+    ["a stack with paid models in it", { routingMode: "preselected", selectedModels: ["lab-a/genius", "lab-f/gift:free"] }],
+  ])("keep working, and only run free models: %s", async (_, stack) => {
+    const { key, secret } = await newKey({ ...free, ...stack });
+    expect(key.spendCapUsd).toBe(0);
+    const sent = openRouter();
+    for (let i = 0; i < 2; i++) expect((await run(secret)).res.status).toBe(200);
+    expect(sent.map((b) => b.model)).toEqual(["lab-f/gift:free", "lab-f/gift:free"]);
+  });
+
+  it("refuse a paid model, unless the user pays with their own key", async () => {
+    const { secret } = await newKey(free);
+    const sent = openRouter();
+    for (const model of ["lab-b/flagship", "lab-k/composer", "lab-z/unknown"]) {
+      const { res, body } = await run(secret, { model });
+      expect(res.status).toBe(402);
+      expect(body.error.code).toBe("free_key_only");
+    }
+    expect(sent).toHaveLength(0);
+    expect((await run(secret, { model: "lab-b/flagship" }, { "X-OpenRouter-Key": "sk-or-v1-mine" })).res.status).toBe(200);
+    expect(sent.map((b) => b.model)).toEqual(["lab-b/flagship"]);
+  });
+
+  it("can't have a cap between $0 and $1", async () => {
+    expect((await createKey(post({ name: "Odd", spendCapUsd: 0.5 }, as("stack_me")))).status).toBe(400);
+  });
+});
+
 it("reads keys saved before stacks existed, and odd values, as Auto Route", async () => {
   const rows = useFakeSupabase();
   await newKey({ job: "coding" });

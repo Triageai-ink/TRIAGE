@@ -4,6 +4,9 @@
  *   GET  → { keys, activeCount, maxActiveKeys, persistent }     list your keys
  *   POST { name, spendCapUsd?, …stack } → 201 { key, secret }   create one
  *
+ * spendCapUsd 0 makes a free key, which only runs free models. Left out, it is
+ * $5.
+ *
  * The stack is how the key picks models for "triage/auto": job, customPrompt,
  * filters, routingMode ("auto" | "preselected") and selectedModels (up to 10,
  * and at least 1 in "preselected" mode). PATCH /api/v1/keys/{id} changes it.

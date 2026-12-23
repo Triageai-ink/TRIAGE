@@ -333,6 +333,14 @@ export async function getFreeModels(): Promise<CatalogueModel[]> {
     .sort((a, b) => rank(a) - rank(b) || (b.contextLength ?? 0) - (a.contextLength ?? 0));
 }
 
+/** Whether running this model costs nothing. A price that varies or isn't known counts as paid. */
+export function isFreeModel({ models, traits, source }: Catalogue, id: string): boolean {
+  const m = models.find((m) => m.id === id);
+  // The built-in list has no free models, so go by OpenRouter's name for them.
+  if (!m) return source === "built-in" && id.endsWith(":free");
+  return m.pricing.blendedPer1M === 0 && !traits.get(id)?.perRequest;
+}
+
 /** For tests. */
 export function resetCatalogue(): void {
   cached = null;

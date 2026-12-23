@@ -2,8 +2,8 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useConnection } from "wagmi";
-import { DEFAULT_SPEND_CAP, MAX_ACTIVE_KEYS, createKeySchema, type ApiKeyRecord } from "@/lib/integrations";
-import { DEFAULT_CREDIT_PACK, formatDollars, paymentQuote, stackCost, treasuryWallet, type CreditPack, type StackCost } from "@/lib/payments";
+import { MAX_ACTIVE_KEYS, createKeySchema, type ApiKeyRecord } from "@/lib/integrations";
+import { DEFAULT_CREDIT_PACK, formatDollars, keySpendCap, paymentQuote, stackCost, treasuryWallet, type CreditPack, type StackCost } from "@/lib/payments";
 import {
   CUSTOM_PROMPT_MAX,
   EMPTY_STACK_MESSAGE,
@@ -42,14 +42,14 @@ const MODES: { id: RoutingMode; title: string; text: string }[] = [
   { id: "preselected", title: "Preselected Stack", text: `Edit & combine up to ${MAX_STACK} models` },
 ];
 
-type FieldErrors = Partial<Record<"name" | "spendCapUsd" | "form", string>>;
+type FieldErrors = Partial<Record<"name" | "form", string>>;
 
 /** Puts a server error next to the field it's about, or under the form. */
 function serverErrors(err: unknown): FieldErrors {
   if (!(err instanceof ApiClientError)) return { form: String(err) };
   const out: FieldErrors = {};
   for (const i of err.issues) {
-    if (i.field === "name" || i.field === "spendCapUsd") out[i.field] ??= i.message;
+    if (i.field === "name") out.name ??= i.message;
     else out.form ??= i.message;
   }
   if (!Object.keys(out).length) out.form = err.message;
@@ -107,7 +107,6 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
   const [known, setKnown] = useState<Record<string, RankedModel>>({});
 
   const [name, setName] = useState("");
-  const [cap, setCap] = useState(String(DEFAULT_SPEND_CAP));
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
   const [stage, setStage] = useState<Stage>("create");
@@ -117,6 +116,9 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
   useEffect(() => setPayments(pendingPayments(owner)), [owner]);
   const [recording, setRecording] = useState(false);
 
+  /** A free key only runs free models, so only those are offered when it is edited. */
+  const freeKey = editing?.spendCapUsd === 0;
+
   const description = job === "custom" ? text.trim() : "";
   const typedDescription = useRef(description);
   useEffect(() => {
@@ -125,7 +127,7 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
     typedDescription.current = description;
     setRanked({ busy: true, error: null });
     const timer = window.setTimeout(() => {
-      recommendModels({ job: job ?? "custom", customPrompt: description, filters }, abort.signal)
+      recommendModels({ job: job ?? "custom", customPrompt: description, filters: freeKey && !filters.includes("free") ? [...filters, "free"] : filters }, abort.signal)
         .then((r) => {
           if (abort.signal.aborted) return;
           setRanking(r);
@@ -140,7 +142,7 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
       window.clearTimeout(timer);
       abort.abort();
     };
-  }, [job, description, filters, attempt]);
+  }, [job, description, filters, freeKey, attempt]);
 
   const smartPicks = ranking?.preselectedModelIds ?? [];
   const selected = chosen ?? smartPicks;
@@ -218,10 +220,8 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
       return;
     }
     const next: FieldErrors = {};
-    const parsed = createKeySchema.safeParse({ name, spendCapUsd: checkout ? String(creditUsd) : cap });
-    if (!editing && !parsed.success) {
-      for (const issue of parsed.error.issues) next[issue.path[0] as "name" | "spendCapUsd"] ??= issue.message;
-    }
+    const parsed = createKeySchema.shape.name.safeParse(name);
+    if (!editing && !parsed.success) next.name = parsed.error.issues[0].message;
     /** Whether what is saved, or its price, depends on the ranking now on screen. */
     const usesPicks = mode === "preselected" ? !chosen : !editing;
     if (mode === "preselected" && !selected.length) next.form = EMPTY_STACK_MESSAGE;
@@ -251,10 +251,9 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
       const payment = checkout ? await settle(owner) : null;
       if (checkout && !payment) return;
       setStage("create");
-      const created = await createKey({ ...parsed.data!, ...stack });
+      const created = await createKey({ name: parsed.data!, spendCapUsd: keySpendCap(cost, payment?.creditUsd ?? credit, !!payment), ...stack });
       onCreated(created.key, created.secret);
       setName("");
-      setCap(String(DEFAULT_SPEND_CAP));
       if (payment) {
         const made = { ...payment, apiKeyId: created.key.id };
         setPayments(savePending(owner, payment.txHash, made));
@@ -297,6 +296,7 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
         <p className="ig-build__editing" role="status">
           You’re changing the models behind <strong>{editing.name}</strong> (
           <code className="ig-mask">{editing.prefix}</code>). The key stays the same, so your app needs no change.
+          {freeKey && " It’s a free key, so only free models are listed. To use paid models, create a new key."}
         </p>
       )}
 
@@ -445,7 +445,7 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
           </div>
         ) : (
           <>
-            <div className="ig-form__field">
+            <div className="ig-form__field ig-build__name">
               <label htmlFor={`${id}-name`} className="ig-label">
                 Key name
               </label>
@@ -465,31 +465,6 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
               />
               {fieldError("name")}
             </div>
-            {!checkout && (
-              <div className="ig-form__field">
-                <label htmlFor={`${id}-cap`} className="ig-label">
-                  Spend cap (USD, total)
-                </label>
-                <div className="ig-money">
-                  <span aria-hidden="true">$</span>
-                  <input
-                    id={`${id}-cap`}
-                    className="ig-input"
-                    value={cap}
-                    inputMode="decimal"
-                    placeholder={String(DEFAULT_SPEND_CAP)}
-                    autoComplete="off"
-                    aria-invalid={!!errors.spendCapUsd}
-                    aria-describedby={errors.spendCapUsd ? `${id}-spendCapUsd-err` : undefined}
-                    onChange={(e) => {
-                      setCap(e.target.value);
-                      if (errors.spendCapUsd) setErrors((x) => ({ ...x, spendCapUsd: undefined }));
-                    }}
-                  />
-                </div>
-                {fieldError("spendCapUsd")}
-              </div>
-            )}
             {(cost || paid) && (
               <CheckoutSummary
                 cost={cost ?? "paid"}

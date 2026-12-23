@@ -207,8 +207,9 @@ async function authenticate(req: Request): Promise<{ key: ApiKeyRecord } | { res
   }
   if (!key) return invalid("That isn't a valid Triage API key. Create one on the Router page.");
   if (key.revoked) return invalid("This Triage API key was revoked. Create a new one on the Router page.");
-  if (key.spentUsd >= key.spendCapUsd) {
-    return { response: openAiError(402, "spend_cap_reached", "This Triage API key has reached its spend cap. Create a new key on the Router page.") };
+  // A $0 cap is a free key: it never runs out, but only runs free models.
+  if (key.spendCapUsd > 0 && key.spentUsd >= key.spendCapUsd) {
+    return { response: openAiError(402, "spend_cap_reached", "This Triage API key has used its full allowance. Create a new key on the Router page.") };
   }
   return { key };
 }
@@ -278,7 +279,12 @@ async function handle(req: Request, key: ApiKeyRecord): Promise<NextResponse> {
     images: messages.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === "image_url")),
     tokens: Math.ceil(inputChars / 4),
   };
-  const route = await planRoute(model, needs, POLICIES[policy as PolicyHeaderValue], key);
+  // On the user's own OpenRouter key they pay for the model themselves, so any will do.
+  const freeOnly = key.spendCapUsd === 0 && !byokKey;
+  const route = await planRoute(model, needs, POLICIES[policy as PolicyHeaderValue], key, freeOnly);
+  if (!route.targets.length) {
+    return openAiError(402, "free_key_only", "This is a free key, so it only runs free models. Create a paid key on the Router page, or send your own OpenRouter key in the X-OpenRouter-Key header.", "model");
+  }
 
   const save = (status: "success" | "error", result?: GatewayResult) => {
     // On the user's own key, the cost is theirs and nothing about the request is logged.

@@ -93,7 +93,7 @@ async function chosenTarget(model: string, provider: ByokProvider): Promise<Targ
 }
 
 /** Free models to try when the server's key can't pay, without ones that already failed. */
-async function freeTargets(tried: Target[]): Promise<Target[]> {
+export async function freeTargets(tried: Target[]): Promise<Target[]> {
   const free = (await getFreeModels()).filter((m) => !tried.some((t) => t.apiName === m.id));
   return free.slice(0, MAX_ATTEMPTS).map((m) => ({ id: m.id, apiName: m.id, listed: m }));
 }

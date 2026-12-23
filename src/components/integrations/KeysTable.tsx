@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { MAX_ACTIVE_KEYS, formatCap, type ApiKeyRecord } from "@/lib/integrations";
+import { MAX_ACTIVE_KEYS, type ApiKeyRecord } from "@/lib/integrations";
+import { formatDollars } from "@/lib/payments";
 import { FILTERS, JOBS } from "@/lib/smart-router";
 import { formatUsd } from "@/lib/router-sim";
 import { formatRelative, formatTimestamp } from "@/lib/leaderboard";
@@ -72,7 +73,7 @@ export default function KeysTable({ keys, loaded, persistent, loadError, editing
             <th scope="col">Name</th>
             <th scope="col">Models</th>
             <th scope="col" className="is-num">
-              Spent / cap
+              Allowance used
             </th>
             <th scope="col" className="is-num">
               Requests
@@ -101,8 +102,18 @@ export default function KeysTable({ keys, loaded, persistent, loadError, editing
                 {modeLabel(k)}
                 <span className="ig-keys__sub">{modeDetail(k)}</span>
               </td>
-              <td data-label="Spent / cap" className="is-num">
-                {formatUsd(k.spentUsd)} / {formatCap(k.spendCapUsd)}
+              <td data-label="Allowance used" className="is-num">
+                {k.spendCapUsd > 0 ? (
+                  <>
+                    {`${formatUsd(k.spentUsd)} / ${formatDollars(k.spendCapUsd)} used`}
+                    <span className="ig-keys__sub">{formatDollars(Math.max(0, k.spendCapUsd - k.spentUsd))} left</span>
+                  </>
+                ) : (
+                  <>
+                    Free key
+                    <span className="ig-keys__sub">Free models only</span>
+                  </>
+                )}
               </td>
               <td data-label="Requests" className="is-num">
                 {k.requestCount.toLocaleString("en-US")}
@@ -155,8 +166,8 @@ export default function KeysTable({ keys, loaded, persistent, loadError, editing
         </tbody>
       </table>
       <p className="ig-note">
-        {keys.filter((k) => !k.revoked).length} of {MAX_ACTIVE_KEYS} active keys. A key stops working once it
-        reaches its spend cap or you revoke it. Only your wallet can see and manage this list.
+        {keys.filter((k) => !k.revoked).length} of {MAX_ACTIVE_KEYS} active keys. Each paid key has its own
+        allowance and stops once that is used up. This list belongs to your wallet: reconnect it anytime to see your keys here.
         {persistent ? "" : " No database is set up here, so keys are lost when the server restarts."}
       </p>
     </section>

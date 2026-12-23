@@ -1,6 +1,7 @@
 /**
- * Prepaid model credits, paid in USDC on Base. What the browser and the server
- * agree on: credit packs, the routing fee, and the amount that must arrive.
+ * Pay-per-key: each payment in USDC on Base buys the usage allowance of one API
+ * key. There is no account balance. This is what the browser and the server
+ * agree on: the amounts on offer, the routing fee, and the total that must arrive.
  */
 import { encodeFunctionData, erc20Abi, getAddress, isAddress, zeroAddress, type Address, type Hex } from "viem";
 import { z } from "zod";
@@ -54,6 +55,13 @@ export function stackCost(ids: string[], models: Record<string, Pick<RankedModel
   if (!ids.length) return null;
   return ids.every((id) => models[id]?.pricePerMillion === 0 && !models[id].pricePerRequest) ? "free" : "paid";
 }
+
+/**
+ * A new key's spend cap: $0 for a free key, otherwise the usage amount chosen.
+ * A payment already sent always counts in full, whatever models are picked now.
+ */
+export const keySpendCap = (cost: StackCost | null, usageUsd: number, alreadyPaid: boolean): number =>
+  cost === "free" && !alreadyPaid ? 0 : usageUsd;
 
 export const usdcTransferData = (to: Address, atomic: bigint): Hex =>
   encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, atomic] });
