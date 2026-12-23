@@ -113,6 +113,8 @@ export default function StreamingOutput({
         </div>
       )}
 
+      {live?.note && phase === "done" && <p className="rt-note">{live.note}</p>}
+
       {settingsChanged && (
         <p className="rt-note">
           Settings changed. Run again to stream a response from {backup?.name ?? "the new model"}.

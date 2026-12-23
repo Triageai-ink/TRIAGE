@@ -6,10 +6,12 @@
  *     "byokKey"?: "...", "byokProvider"?: "openrouter" | "openai" |
  *     "anthropic" | "google" | "xai", "policyId"?: "balanced-default" }
  *
- * Returns { reply, modelUsed, routeDecision, live }. Runs on the user's own
+ * Returns { reply, modelUsed, fallbackUsed, note?, routeDecision, live }. Runs on the user's own
  * key if one is sent, otherwise on OPENROUTER_API_KEY; with neither, it
  * returns a sandbox reply with live: false. Requests on OPENROUTER_API_KEY
  * count towards the site-wide DAILY_LIVE_REQUEST_CAP; own-key requests don't.
+ * If OPENROUTER_API_KEY is out of credit, a free model answers and `note` says
+ * so. That never happens on a user's own key: they get the error instead.
  *
  * The secret shield runs before anything else sees the prompt. The user's key
  * and prompt are never stored or logged.
@@ -31,6 +33,9 @@ export const maxDuration = 120;
 const PROMPT_MAX = 2000;
 const POLICY_IDS = routingPolicies.map((p) => p.id) as [string, ...string[]];
 const PROVIDERS = Object.keys(PROVIDER_LABELS) as [ByokProvider, ...ByokProvider[]];
+
+/** How the supported providers' API keys start. No wallet secret does. */
+const API_KEY_PREFIX = /^(sk-|xai-|AIza)/;
 
 // Messages never repeat a value back, so a pasted key can't end up in a response.
 const executeSchema = z
@@ -96,7 +101,9 @@ export async function POST(req: Request) {
   const { byokKey, byokProvider, ...body } = parsed.data;
 
   // The other text fields leave the server too, so a secret pasted there is also refused.
-  for (const [field, text] of Object.entries({ prompt: body.prompt, model: body.model, byokKey })) {
+  // Recognisable API keys are exempt: OpenRouter's contain 64 hex characters, like a private key.
+  const oddKey = byokKey && !API_KEY_PREFIX.test(byokKey) ? byokKey : undefined;
+  for (const [field, text] of Object.entries({ prompt: body.prompt, model: body.model, byokKey: oddKey })) {
     const secret = text && findSecret(text);
     if (secret) {
       return apiError(400, "secret_detected", SECRET_MESSAGES[secret], [{ field, message: "Looks like a wallet secret." }]);

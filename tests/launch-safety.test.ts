@@ -82,6 +82,23 @@ describe("rate limits", () => {
     expect((await call(EXECUTE, { method: "POST" })).status).toBe(200);
   });
 
+  it.each([
+    [EXECUTE, 10],
+    ["/api/v1/router/simulate", 60],
+  ])("reports the limit and what's left on %s", async (path, limit) => {
+    const send = () => call(path, { method: "POST" });
+    const state = (res: Response) => ["Limit", "Remaining"].map((h) => res.headers.get(`X-RateLimit-${h}`));
+    const first = await send();
+    expect(state(first)).toEqual([String(limit), String(limit - 1)]);
+    expect(first.headers.get("Retry-After")).toBeNull();
+    await statuses(limit - 1, send);
+    const res = await send();
+    expect(res.status).toBe(429);
+    expect(state(res)).toEqual([String(limit), "0"]);
+    expect(res.headers.get("Retry-After")).toBe("60");
+    expect((await call("/api/v1/models")).status).toBe(200); // counted apart
+  });
+
   it("counts each IP separately", async () => {
     await statuses(11, () => call(EXECUTE, { method: "POST" }));
     expect((await call(EXECUTE, { method: "POST" })).status).toBe(429);

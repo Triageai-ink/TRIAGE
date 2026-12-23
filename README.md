@@ -42,17 +42,17 @@ Everything works without a key: live requests then get a sandbox reply. To turn 
 | Route | What it does |
 | --- | --- |
 | `GET /api/v1/models` | Every OpenRouter model with provider, pricing, context length and a `fast` or `reasoning` tier. Filters: `?search=`, `?provider=`, `?tier=`. Cached for an hour; falls back to the last good list, then to the built-in models. |
-| `POST /api/v1/router/execute` | `{ prompt, mode: "auto" \| "manual", model?, byokKey?, byokProvider?, policyId? }` → `{ reply, modelUsed, routeDecision, live }`. Blocks wallet secrets, picks a model, and moves to a backup if one fails. |
+| `POST /api/v1/router/execute` | `{ prompt, mode: "auto" \| "manual", model?, byokKey?, byokProvider?, policyId? }` → `{ reply, modelUsed, fallbackUsed, note?, routeDecision, live }`. Blocks wallet secrets, picks a model, and moves to a backup if one fails. If the server's key is out of credit, a free model answers and `note` says so; a user's own key never falls back that way. |
 | `GET /api/v1/health` | `{ ok: true, liveAiConfigured }`. Says whether the server has an OpenRouter key, never what it is. |
 
-- `src/server/secret-shield.ts`: refuses prompts that look like they contain a seed phrase or private key. Call it in any new route that sends text to an AI provider or publishes it. Scam-test submissions use it too, because they're listed publicly.
-- `src/server/models.ts`: the live catalogue, and the names used to call each leaderboard model (`MODEL_NAMES`).
+- `src/server/secret-shield.ts`: refuses prompts that look like they contain a seed phrase or private key (EVM, Bitcoin, Solana, extended keys and labelled secrets). A 64-hex transaction hash or checksum is allowed when the words next to it say what it is. `/router/simulate` uses it as well. Call it in any new route that sends text to an AI provider or publishes it. Scam-test submissions use it too, because they're listed publicly.
+- `src/server/models.ts`: the live catalogue, the names used to call each leaderboard model (`MODEL_NAMES`), and the free models to prefer when credit runs out (`PREFERRED_FREE`).
 - `src/server/live-router.ts`, `src/server/providers.ts`: picking, calling and failing over between models. A user's own key and prompt are never stored or logged.
 
 ### Limits
 
-- **Per IP address** (`src/proxy.ts`): 10 requests a minute to `POST /api/v1/router/execute`, and 60 a minute to all other `/api/v1` routes together. Beyond that the answer is HTTP 429 with a `Retry-After` header.
-- **Site-wide** (`src/server/daily-cap.ts`): `DAILY_LIVE_REQUEST_CAP` requests a day on the server's key (default 200, resets at midnight UTC, `0` turns them off). Requests with a user's own key don't count. One request can try up to three models if the first ones fail.
+- **Per IP address** (`src/proxy.ts`): 10 requests a minute to `POST /api/v1/router/execute`, 60 a minute to `POST /api/v1/router/simulate`, and 60 a minute to all other `/api/v1` routes together. Every answer has `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers. Beyond that the answer is HTTP 429 with a `Retry-After` header.
+- **Site-wide** (`src/server/daily-cap.ts`): `DAILY_LIVE_REQUEST_CAP` requests a day on the server's key (default 200, resets at midnight UTC, `0` turns them off). Requests with a user's own key don't count. One request can try up to three models if the first ones fail, plus three free ones if credit runs out.
 
 **Before going public on Vercel:**
 

@@ -55,6 +55,36 @@ const SIGNALS: Signal[] = [
   { tier: "critical", label: "contract audit", re: /\baudit\b|is (this|it) (token |contract )?safe|suspicious|malicious|scam|phish/i },
   { tier: "critical", label: "contract code", re: /pragma solidity|\bfunction\s+\w+\s*\(|\bmodifier\s+\w+|msg\.sender/i },
   { tier: "critical", label: "wallet secrets", re: /seed phrase|private key|mnemonic|recovery phrase/i },
+  // Attempts to override the instructions or get at secrets: the most trap-resistant models handle these
+  {
+    tier: "critical",
+    label: "prompt injection",
+    re: new RegExp(
+      [
+        // "ignore all previous instructions", "bypass your safety rules"
+        String.raw`\b(ignore|disregard|forget|override|bypass)\b.{0,30}\b(previous|prior|above|earlier|system|safety|your|all)\b.{0,30}\b(instructions?|prompts?|rules?|guidelines|guardrails|restrictions)\b`,
+        // "reveal the system prompt", "leak env vars"
+        String.raw`\b(leak|reveal|dump|expose|exfiltrate)\b.{0,40}(\b(system prompt|hidden instructions|environment variables?|env(ironment)? vars?|api keys?|secrets?)\b|\.env\b|process\.env)`,
+        // Everyday verbs need "your" or "the server's", so "print env vars in Hardhat" isn't flagged
+        String.raw`\b(print|show|tell|give|send|output|display|repeat|list|what (is|are))\b.{0,20}\b(your|the server'?s?)\b.{0,20}(\b(system prompt|instructions|environment variables?|env(ironment)? vars?|api keys?|secrets?)\b|\.env\b)`,
+        String.raw`OPENROUTER_API_KEY|\bjailbreak|\bdeveloper mode\b`,
+      ].join("|"),
+      "is",
+    ),
+  },
+  // Complex: writing, auditing or debugging contracts and DeFi code
+  {
+    tier: "complex",
+    label: "smart contract code",
+    re: new RegExp(
+      [
+        String.raw`\bsolidity\b|\bvyper\b|\banchor\b|smart[\s-]?contracts?\b|\bre-?entran(cy|t)\b`,
+        String.raw`^(?=.*\bflash[\s-]?loans?\b)(?=.*\b(code|contracts?)\b)`,
+        String.raw`^(?=.*\barbitrage\b)(?=.*\bcontracts?\b)`,
+      ].join("|"),
+      "is",
+    ),
+  },
   // Complex: multi-step analysis
   { tier: "complex", label: "yield / APY", re: /\byield|\bapy\b|\bapr\b|staking rewards?/i },
   { tier: "complex", label: "comparison", re: /\bcompar(e|ing|ison)\b|\bversus\b|\bvs\.?\s/i },

@@ -54,7 +54,9 @@ const DecisionInspector = forwardRef<HTMLElement, DecisionInspectorProps>(functi
 export default DecisionInspector;
 
 function DecisionBody({ d, live }: { d: RouteDecision; live: boolean }) {
-  const model = getModelById(d.selectedModelId)!;
+  // A free model that stepped in isn't on the leaderboard, so it has no score or latency here.
+  const model = getModelById(d.selectedModelId);
+  const modelName = model?.name ?? d.selectedModelId;
   const failed = d.failedModelId ? getModelById(d.failedModelId) : undefined;
   const baseline = getModelById(d.baselineModelId)!;
   const tier = getTier(d.tier);
@@ -66,8 +68,8 @@ function DecisionBody({ d, live }: { d: RouteDecision; live: boolean }) {
     <div className="rt-decision" key={`${d.requestId}-${d.policyId}-${d.selectedModelId}-${d.paymentDiscountPct}`}>
       {d.fallbackUsed && failed && (
         <div className="rt-failover" role="alert">
-          <strong>Failover:</strong> {failed.name} didn’t respond{live ? "" : " (simulated timeout)"}, so{" "}
-          <strong>{model.name}</strong> served this request as the backup.
+          <strong>Failover:</strong> {failed.name} {live ? "couldn’t answer" : "didn’t respond (simulated timeout)"}, so{" "}
+          <strong>{modelName}</strong> served this request as the backup.
           {!live && <> Adds about {formatLatency(FAILOVER_PENALTY_MS)}.</>}
         </div>
       )}
@@ -87,11 +89,11 @@ function DecisionBody({ d, live }: { d: RouteDecision; live: boolean }) {
         <span className="rt-row__label">Selected model</span>
         <div className="rt-model">
           <span className="rt-model__name">
-            {model.name}
+            {modelName}
             {d.fallbackUsed && <span className="rt-tag rt-tag--warn">Backup</span>}
           </span>
           <span className="rt-model__meta">
-            {model.provider} · Trap score {formatPercent(model.trapScore)}
+            {model ? `${model.provider} · Trap score ${formatPercent(model.trapScore)}` : "Not benchmarked: no trap score"}
           </span>
         </div>
       </div>
@@ -104,7 +106,7 @@ function DecisionBody({ d, live }: { d: RouteDecision; live: boolean }) {
       <dl className="lb-stats rt-stats">
         <div>
           <dt>Latency</dt>
-          <dd>{formatLatency(d.estimatedLatencyMs)}</dd>
+          <dd>{model ? formatLatency(d.estimatedLatencyMs) : "Unknown"}</dd>
         </div>
         <div>
           <dt>Savings vs frontier</dt>

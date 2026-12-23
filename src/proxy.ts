@@ -1,6 +1,7 @@
 /**
  * Runs before every /api/v1 route and limits how often each IP address can
- * call it. Pages are not affected.
+ * call it. Every answer says where the caller stands in X-RateLimit-Limit and
+ * X-RateLimit-Remaining. Pages are not affected.
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { apiError } from "@/lib/api";
@@ -9,10 +10,13 @@ import { countInMemory, countShared, type Count } from "@/server/counters";
 export const config = { matcher: "/api/v1/:path*" };
 
 const MINUTE_MS = 60_000;
-const EXECUTE_PATH = "/api/v1/router/execute";
-/** Requests per minute per IP. */
+/** Requests per minute per IP. The two router routes are counted on their own. */
 export const EXECUTE_LIMIT = 10;
 export const DEFAULT_LIMIT = 60;
+const ROUTER_LIMITS: Record<string, { name: string; limit: number }> = {
+  "/api/v1/router/execute": { name: "execute", limit: EXECUTE_LIMIT },
+  "/api/v1/router/simulate": { name: "simulate", limit: DEFAULT_LIMIT },
+};
 
 /**
  * Vercel sets these headers itself, so callers can't fake them there. On any
@@ -33,9 +37,9 @@ function routePath(req: NextRequest): string {
 }
 
 export async function proxy(req: NextRequest) {
-  const isExecute = req.method === "POST" && routePath(req) === EXECUTE_PATH;
-  const limit = isExecute ? EXECUTE_LIMIT : DEFAULT_LIMIT;
-  const key = `rate:${isExecute ? "execute" : "api"}:${clientIp(req)}`;
+  const own = req.method === "POST" ? ROUTER_LIMITS[routePath(req)] : undefined;
+  const { name, limit } = own ?? { name: "api", limit: DEFAULT_LIMIT };
+  const key = `rate:${name}:${clientIp(req)}`;
 
   let used: Count;
   try {
@@ -44,7 +48,11 @@ export async function proxy(req: NextRequest) {
     // Keep the site up on this instance's own count; the daily cap still guards the credit.
     used = countInMemory(key, MINUTE_MS);
   }
-  if (used.count <= limit) return NextResponse.next();
+  const headers = {
+    "X-RateLimit-Limit": String(limit),
+    "X-RateLimit-Remaining": String(Math.max(0, limit - used.count)),
+  };
+  if (used.count <= limit) return NextResponse.next({ headers });
 
   const seconds = Math.max(1, Math.ceil(used.resetMs / 1000));
   const res = apiError(
@@ -52,6 +60,7 @@ export async function proxy(req: NextRequest) {
     "rate_limited",
     `Too many requests: the limit is ${limit} per minute. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`,
   );
+  for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
   res.headers.set("Retry-After", String(seconds));
   res.headers.set("Cache-Control", "no-store");
   return res;

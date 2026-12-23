@@ -38,6 +38,7 @@ export default function RouterPlayground() {
   );
   const { phase, decision, output, live, error, start, stop, busy } = useRouterRun(settings);
   const quota = useSandboxQuota();
+  const { consume } = quota;
   const inspectorRef = useRef<HTMLElement>(null);
 
   // A run on the user's own key doesn't use up the sandbox's runs.
@@ -47,15 +48,15 @@ export default function RouterPlayground() {
 
   const run = useCallback(
     (text: string) => {
-      if (!text.trim() || busy || (!ownKey && !quota.consume())) return;
-      start(text, liveMode ? { byokKey: byokKey.trim(), byokProvider } : null);
+      if (!text.trim() || busy || limitReached) return;
+      start(text, liveMode ? { byokKey: byokKey.trim(), byokProvider } : null, ownKey ? undefined : consume);
       if (window.innerWidth <= STACKED_MAX) {
         requestAnimationFrame(() =>
           inspectorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
         );
       }
     },
-    [busy, quota, start, ownKey, liveMode, byokKey, byokProvider],
+    [busy, limitReached, consume, start, ownKey, liveMode, byokKey, byokProvider],
   );
 
   const runStarter = (s: StarterPrompt) => {

@@ -35,7 +35,8 @@ export default function ModelCompareBanner({ modelId, decision, onDismiss }: Mod
       </>
     );
   } else {
-    const picked = getModelById(decision.selectedModelId)!;
+    // Undefined when a free model stepped in: those aren't benchmarked
+    const picked = getModelById(decision.selectedModelId);
     const tier = getTier(decision.tier);
     const policy = getPolicy(decision.policyId);
     const floor = trapFloor(policy, decision.tier);
@@ -43,16 +44,16 @@ export default function ModelCompareBanner({ modelId, decision, onDismiss }: Mod
     const belowFloor = compared.trapScore < floor;
 
     body =
-      picked.id === compared.id ? (
+      decision.selectedModelId === compared.id ? (
         <>
           The Smart Router picked <strong>{compared.name}</strong> too for this {tier.label} prompt.
         </>
       ) : (
         <>
-          The Smart Router picked <strong>{picked.name}</strong> instead of{" "}
+          The Smart Router picked <strong>{picked?.name ?? decision.selectedModelId}</strong> instead of{" "}
           <strong>{compared.name}</strong>:{" "}
           {costPhrase(decision.estimatedCostUsd, theirCost)}{" "}
-          for this prompt, with a trap score of {formatPercent(picked.trapScore)} vs{" "}
+          for this prompt, with {picked ? `a trap score of ${formatPercent(picked.trapScore)}` : "no trap score"} vs{" "}
           {formatPercent(compared.trapScore)}.
           {belowFloor && (
             <>
@@ -78,6 +79,7 @@ export default function ModelCompareBanner({ modelId, decision, onDismiss }: Mod
 
 /** "62% cheaper", "about the same cost", "40% more expensive" or "3.2× the cost". */
 function costPhrase(ours: number, theirs: number): string {
+  if (ours === 0 && theirs > 0) return "free to run";
   if (theirs <= 0 || ours <= 0) return "about the same cost";
   const ratio = ours / theirs;
   if (Math.abs(ratio - 1) < 0.005) return "about the same cost";

@@ -185,6 +185,48 @@ export async function getCatalogue(): Promise<Catalogue> {
   };
 }
 
+/* ------------------------------------------------------------------ */
+/* Free models                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Best first. Neighbours come from different companies, so one provider's rate
+ * limit doesn't take out several in a row. Checked against OpenRouter's list on
+ * 2026-12-23.
+ */
+const PREFERRED_FREE = [
+  "google/gemma-4-31b-it:free",
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "z-ai/glm-5.3:free",
+  "google/gemma-4-26b-a4b-it:free",
+];
+/** Free models that aren't made for answering questions. */
+const NOT_CHAT = /guard|safety|moderation|toolcall|embed|rerank/i;
+
+/** OpenRouter's free models, best first: the preferred ones still offered, then the rest by context length. */
+export async function getFreeModels(): Promise<CatalogueModel[]> {
+  const { models, source } = await getCatalogue();
+  if (source === "built-in") {
+    // The live list is unavailable, so assume the preferred ones still exist.
+    return PREFERRED_FREE.map((id) => ({
+      id,
+      name: id.split("/")[1].replace(/:free$/, ""),
+      provider: PROVIDER_NAMES[id.split("/")[0]] ?? id.split("/")[0],
+      providerId: id.split("/")[0],
+      pricing: { inputPer1M: 0, outputPer1M: 0, blendedPer1M: 0 },
+      contextLength: null,
+      tier: "fast",
+    }));
+  }
+  const rank = (m: CatalogueModel) => {
+    const i = PREFERRED_FREE.indexOf(m.id);
+    return i < 0 ? PREFERRED_FREE.length : i;
+  };
+  return models
+    .filter((m) => m.id.endsWith(":free") && m.pricing.blendedPer1M === 0 && !NOT_CHAT.test(m.id))
+    .sort((a, b) => rank(a) - rank(b) || (b.contextLength ?? 0) - (a.contextLength ?? 0));
+}
+
 /** For tests. */
 export function resetCatalogue(): void {
   cached = null;
