@@ -18,9 +18,13 @@ import type {
 import type { ApiKeyRecord, CreateKeyResponse, ListKeysResponse } from "@/lib/integrations";
 import type { TokenTierResponse } from "@/lib/token";
 import type { PayAsset } from "@/lib/x402";
+import { WALLET_REQUIRED, type NonceResponse, type SessionResponse, type VerifyRequest } from "@/lib/auth";
 import type { ApiError, ApiIssue } from "@/lib/api";
 
 const BASE = "/api/v1";
+
+/** Sent to `window` when the server says no wallet is signed in, so the whole page locks at once. */
+export const WALLET_REQUIRED_EVENT = "triage:wallet-required";
 
 export class ApiClientError extends Error {
   constructor(
@@ -48,6 +52,7 @@ async function request<T>(path: string, init: RequestInit = {}, okStatuses: numb
   const data: unknown = await res.json().catch(() => null);
   if (res.ok || okStatuses.includes(res.status)) return data as T;
   const err = (data as ApiError | null)?.error;
+  if (err?.code === WALLET_REQUIRED) window.dispatchEvent(new Event(WALLET_REQUIRED_EVENT));
   throw new ApiClientError(
     err?.message ?? `The server answered with an error (${res.status}).`,
     res.status,
@@ -57,6 +62,15 @@ async function request<T>(path: string, init: RequestInit = {}, okStatuses: numb
 }
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
+
+/* ------------------------------------------------------------------ */
+/* Wallet sign-in                                                      */
+/* ------------------------------------------------------------------ */
+
+export const getNonce = (): Promise<NonceResponse> => request("/auth/nonce");
+export const getSession = (): Promise<SessionResponse> => request("/auth/session");
+export const verifySignature = (body: VerifyRequest): Promise<SessionResponse> => request("/auth/verify", json("POST", body));
+export const logout = (): Promise<SessionResponse> => request("/auth/logout", { method: "POST" });
 
 /* ------------------------------------------------------------------ */
 /* Router & payments                                                   */
@@ -77,41 +91,19 @@ export function fetchTestQuote(asset: PayAsset): Promise<X402TestQuoteResponse> 
 }
 
 /* ------------------------------------------------------------------ */
-/* API keys                                                            */
+/* API keys: always the signed-in wallet's own                         */
 /* ------------------------------------------------------------------ */
 
-const OWNER_STORAGE_KEY = "triage:owner-id";
-let fallbackOwnerId: string | undefined;
-
-/**
- * Stand-in for sign-in: a random owner id kept in this browser, so its keys
- * survive a reload. Clearing the browser's data loses the list, not the keys.
- */
-export function browserOwnerId(): string {
-  try {
-    const saved = window.localStorage.getItem(OWNER_STORAGE_KEY);
-    if (saved && /^[A-Za-z0-9_-]{8,64}$/.test(saved)) return saved;
-    const fresh = `owner_${crypto.randomUUID().replace(/-/g, "")}`;
-    window.localStorage.setItem(OWNER_STORAGE_KEY, fresh);
-    return fresh;
-  } catch {
-    // Private mode: a per-page-load id still works, it just won't persist.
-    return (fallbackOwnerId ??= `owner_${crypto.randomUUID().replace(/-/g, "")}`);
-  }
-}
-
-const owner = () => ({ "X-Triage-Owner": browserOwnerId() });
-
 export function listKeys(): Promise<ListKeysResponse> {
-  return request("/keys", { headers: owner() });
+  return request("/keys");
 }
 
 export function createKey(name: string, spendCapUsd: number): Promise<CreateKeyResponse> {
-  return request("/keys", { ...json("POST", { name, spendCapUsd }), headers: owner() });
+  return request("/keys", json("POST", { name, spendCapUsd }));
 }
 
 export function revokeKey(id: string): Promise<ApiKeyRecord> {
-  return request(`/keys/${encodeURIComponent(id)}`, { method: "DELETE", headers: owner() });
+  return request(`/keys/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 /* ------------------------------------------------------------------ */

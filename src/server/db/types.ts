@@ -21,14 +21,15 @@ export interface NewApiKey {
   spendCapUsd: number;
 }
 
+/** `wallet` is always the lowercase address of a signed-in wallet. */
 export interface ApiKeyStore {
-  /** Every key the owner has, newest first, revoked ones included. */
-  list(ownerId: string): Promise<ApiKeyRecord[]>;
-  create(ownerId: string, key: NewApiKey): Promise<ApiKeyRecord>;
-  get(ownerId: string, keyId: string): Promise<ApiKeyRecord | null>;
-  /** Marks the key revoked. Returns null if the owner has no such key. */
-  revoke(ownerId: string, keyId: string): Promise<ApiKeyRecord | null>;
-  /** For the gateway: whichever owner's key has this hash, revoked or not. */
+  /** Every key the wallet has, newest first, revoked ones included. */
+  list(wallet: string): Promise<ApiKeyRecord[]>;
+  create(wallet: string, key: NewApiKey): Promise<ApiKeyRecord>;
+  get(wallet: string, keyId: string): Promise<ApiKeyRecord | null>;
+  /** Marks the key revoked. Returns null if the wallet has no such key. */
+  revoke(wallet: string, keyId: string): Promise<ApiKeyRecord | null>;
+  /** For the gateway: whichever wallet's key has this hash, revoked or not. */
   findByHash(hash: string): Promise<ApiKeyRecord | null>;
   /** Counts one request and adds its cost, safely if several finish at once. */
   addUsage(keyId: string, costUsd: number, at: string): Promise<void>;

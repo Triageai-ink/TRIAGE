@@ -1,11 +1,10 @@
 /**
  * Supabase implementation of the API-key and usage-log stores.
  *
- * triage_api_keys has no owner column, so a key's owner is part of its id: the
- * first 60 free bits of the UUID come from a hash of the owner id, the rest are
- * random. That lets a browser list and revoke its own keys and nobody else's.
+ * Every key belongs to the wallet in its owner_wallet column (lowercase), and
+ * every query made for a wallet filters on it. The column is added by
+ * supabase/migrations/20261223000000_api_key_owner_wallet.sql.
  */
-import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { ApiKeyRecord } from "@/lib/integrations";
 import { StorageError, supabaseRequest } from "@/server/supabase";
@@ -48,42 +47,28 @@ function toRecord(row: unknown): ApiKeyRecord {
   };
 }
 
-/** The owner's part of the id: "xxxxxxxx-xxxx-8xxx-" (UUID version 8, "custom"). */
-function ownerPart(ownerId: string): string {
-  const h = createHash("sha256").update(ownerId).digest("hex");
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(12, 15)}-`;
-}
-
-function newKeyId(ownerId: string): string {
-  const bytes = randomBytes(8);
-  bytes[0] = (bytes[0] & 0x3f) | 0x80; // UUID variant
-  const r = bytes.toString("hex");
-  return `${ownerPart(ownerId)}${r.slice(0, 4)}-${r.slice(4)}`;
-}
-
+/** Anything else would make Postgres refuse the query. */
 const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-const owns = (ownerId: string, keyId: string) => UUID_RE.test(keyId) && keyId.startsWith(ownerPart(ownerId));
 
 export const supabaseApiKeys: ApiKeyStore = {
-  async list(ownerId) {
-    const part = ownerPart(ownerId);
+  async list(wallet) {
     const rows = await supabaseRequest(KEYS, {
       query: [
         ["select", COLUMNS],
-        ["id", `gte.${part}0000-000000000000`],
-        ["id", `lte.${part}ffff-ffffffffffff`],
+        ["owner_wallet", `eq.${wallet}`],
         ["order", "created_at.desc"],
       ],
     });
     return rows.map(toRecord);
   },
 
-  async create(ownerId, key: NewApiKey) {
+  async create(wallet, key: NewApiKey) {
     const rows = await supabaseRequest(KEYS, {
       method: "POST",
       query: [["select", COLUMNS]],
       body: {
-        id: newKeyId(ownerId),
+        id: crypto.randomUUID(),
+        owner_wallet: wallet,
         name: key.name,
         key_prefix: key.prefix,
         key_hash: key.hash,
@@ -97,17 +82,17 @@ export const supabaseApiKeys: ApiKeyStore = {
     return toRecord(rows[0]);
   },
 
-  async get(ownerId, keyId) {
-    if (!owns(ownerId, keyId)) return null;
-    const rows = await supabaseRequest(KEYS, { query: [["select", COLUMNS], ["id", `eq.${keyId}`]] });
+  async get(wallet, keyId) {
+    if (!UUID_RE.test(keyId)) return null;
+    const rows = await supabaseRequest(KEYS, { query: [["select", COLUMNS], ["id", `eq.${keyId}`], ["owner_wallet", `eq.${wallet}`]] });
     return rows.length ? toRecord(rows[0]) : null;
   },
 
-  async revoke(ownerId, keyId) {
-    if (!owns(ownerId, keyId)) return null;
+  async revoke(wallet, keyId) {
+    if (!UUID_RE.test(keyId)) return null;
     const rows = await supabaseRequest(KEYS, {
       method: "PATCH",
-      query: [["select", COLUMNS], ["id", `eq.${keyId}`]],
+      query: [["select", COLUMNS], ["id", `eq.${keyId}`], ["owner_wallet", `eq.${wallet}`]],
       body: { revoked: true },
       returnRows: true,
     });

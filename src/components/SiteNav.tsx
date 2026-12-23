@@ -58,12 +58,9 @@ export default function SiteNav({ onHome, solid = false }: SiteNavProps) {
         })}
         {!PHASE2_TOKEN_ENABLED && <PhaseTeaser />}
       </nav>
-      {/* The wallet is only used for token tiers and rewards */}
-      {PHASE2_TOKEN_ENABLED && (
-        <div className="nav__wallet">
-          <WalletButton />
-        </div>
-      )}
+      <div className="nav__wallet">
+        <WalletButton />
+      </div>
     </header>
   );
 }

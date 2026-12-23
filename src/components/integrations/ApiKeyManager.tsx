@@ -270,7 +270,7 @@ export default function ApiKeyManager() {
       </table>
       <p className="ig-note">
         {active.length} of {MAX_ACTIVE_KEYS} active keys. A key stops working once it reaches its spend cap or
-        you revoke it. This list belongs to this browser.
+        you revoke it. Only your wallet can see and manage this list.
         {persistent ? "" : " No database is set up here, so keys are lost when the server restarts."}
       </p>
     </section>

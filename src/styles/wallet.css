@@ -45,8 +45,43 @@
   font-size: 10.5px;
   letter-spacing: .04em;
 }
-.wl-btn.is-wrong { border-color: rgba(255, 92, 122, .55); background: rgba(255, 92, 122, .12); color: #ffc2cd; }
-.wl-btn.is-wrong .wl-btn__dot { background: #ff5c7a; box-shadow: 0 0 8px rgba(255, 92, 122, .6); }
+
+.wl-btn.is-loading { visibility: hidden; }
+
+/* menu under the connected wallet */
+.wl-menu { position: relative; }
+.wl-menu__panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 20;
+  width: min(300px, calc(100vw - 32px));
+  padding: 14px 16px 16px;
+  border: 1px solid rgba(200, 170, 255, .2);
+  border-radius: 16px;
+  background: linear-gradient(180deg, #0d0918 0%, #050308 100%);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .7), 0 0 40px rgba(80, 30, 200, .25);
+  animation: rtIn .2s var(--ease);
+}
+.wl-menu__panel[hidden] { display: none; }
+.wl-menu__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wl-menu__head code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.wl-menu__list { margin: 10px 0 0; padding: 0; list-style: none; }
+.wl-menu__list li { padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, .06); }
+.wl-menu__list strong { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 500; }
+.wl-menu__list strong::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--violet-bright);
+  box-shadow: 0 0 8px var(--violet-glow);
+}
+.wl-menu__list span, .wl-menu__text { display: block; margin: 3px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.wl-menu__list span { padding-left: 15px; }
+.wl-menu__text { margin: 10px 0; }
+.wl-menu__leave { width: 100%; margin-top: 8px; }
 
 /* network chip, shared with the token page */
 .wl-net {
@@ -128,16 +163,6 @@
 .wl-option__meta { color: var(--violet-bright); font-size: 12px; white-space: nowrap; }
 .wl-option--demo { border-color: rgba(200, 170, 255, .3); background: rgba(123, 60, 255, .08); }
 
-.wl-empty {
-  padding: 14px;
-  border: 1px dashed rgba(200, 170, 255, .2);
-  border-radius: 14px;
-  color: var(--muted);
-  font-size: 13.5px;
-  line-height: 1.5;
-}
-.wl-empty p { margin: 0; }
-.wl-empty__links { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px !important; }
 .wl-or {
   display: flex;
   align-items: center;
@@ -150,18 +175,10 @@
 }
 .wl-or::before, .wl-or::after { content: ""; flex: 1; height: 1px; background: rgba(255, 255, 255, .08); }
 
-.wl-account { display: grid; gap: 0; margin-top: 10px; }
-.wl-account__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 48px;
-  border-bottom: 1px solid rgba(255, 255, 255, .06);
-}
-.wl-account__label { color: var(--muted); font-size: 13px; }
-.wl-account__value { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
-.wl-account__value code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.wl-dialog__lede code { color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+a.wl-option { text-decoration: none; }
+.wl-verify { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.wl-dialog .ig-error { margin: 14px 0 0; }
 .wl-alert {
   margin: 14px 0 0;
   padding: 14px;
@@ -172,8 +189,6 @@
 .wl-alert p { margin: 0 0 12px; color: #ffc2cd; font-size: 13.5px; line-height: 1.5; }
 .wl-alert .ig-error { margin: 10px 0 0; }
 .btn-enter.wl-alert__btn { min-width: 0; padding: 10px 24px; font-size: 14px; }
-.wl-hint { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
-.wl-disconnect { justify-self: start; margin-top: 18px; }
 .wl-safety {
   margin: 18px 0 0;
   padding-top: 14px;

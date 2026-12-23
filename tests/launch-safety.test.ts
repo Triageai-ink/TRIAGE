@@ -8,7 +8,7 @@ import { config, proxy } from "@/proxy";
 import { resetCounters } from "@/server/counters";
 import { dailyCap } from "@/server/daily-cap";
 import { resetCatalogue } from "@/server/models";
-import { chat, json, mockProviders, post } from "./helpers";
+import { chat, json, mockProviders, post, signedIn, wallet } from "./helpers";
 
 const EXECUTE = "/api/v1/router/execute";
 const OWN_KEY = { byokKey: "sk-or-users-own-key-123", byokProvider: "openrouter" };
@@ -146,7 +146,7 @@ describe("rate limits", () => {
 });
 
 describe("daily cap on hosted calls", () => {
-  const run = (body: object = {}) => execute(post({ mode: "auto", prompt: "What are the decimals of USDC?", ...body }));
+  const run = (body: object = {}) => execute(post({ mode: "auto", prompt: "What are the decimals of USDC?", ...body }, signedIn(wallet("safety"))));
   beforeEach(() => {
     vi.stubEnv("OPENROUTER_API_KEY", "server-key");
     vi.stubEnv("DAILY_LIVE_REQUEST_CAP", "2");

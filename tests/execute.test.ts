@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/v1/router/execute/route";
 import { resetCatalogue } from "@/server/models";
 import type { RouterExecuteResponse } from "@/types/triage";
-import { chat, json, mockProviders, post } from "./helpers";
+import { chat, json, mockProviders, post, signedIn, wallet } from "./helpers";
 
 const PROMPT = "What are the decimals of USDC?";
 const CRITICAL = "Is this token safe to approve?";
@@ -11,7 +11,7 @@ const SEED = "legal winner thank year wave sausage worth useful legal winner tha
 const OWN = "sk-or-users-own-key-123";
 
 async function execute(body: Record<string, unknown>) {
-  const res = await POST(post({ mode: "auto", prompt: PROMPT, ...body }));
+  const res = await POST(post({ mode: "auto", prompt: PROMPT, ...body }, signedIn(wallet("execute"))));
   const text = await res.text();
   return { status: res.status, text, ok: JSON.parse(text) as RouterExecuteResponse, error: JSON.parse(text).error };
 }

@@ -8,9 +8,10 @@ import { GET as listKeys, POST as createKey } from "@/app/api/v1/keys/route";
 import { DELETE as revokeKey, GET as getKey } from "@/app/api/v1/keys/[id]/route";
 import { GET as listSubmissions, POST as submit } from "@/app/api/v1/bounties/submissions/route";
 import { POST as claim } from "@/app/api/v1/bounties/submissions/[id]/claim/route";
-import { get, post } from "./helpers";
+import { get, post, signedIn, wallet } from "./helpers";
 
 const ADDRESS = "0x1111111111111111111111111111111111111111";
+const ME = signedIn(ADDRESS);
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
 describe("existing routes", () => {
@@ -21,21 +22,21 @@ describe("existing routes", () => {
   });
 
   it("POST /router/simulate", async () => {
-    const ok = await simulate(post({ prompt: "Audit this contract", policyId: "max-security", simulateFailover: true }));
+    const ok = await simulate(post({ prompt: "Audit this contract", policyId: "max-security", simulateFailover: true }, ME));
     expect(ok.status).toBe(200);
     expect(await ok.json()).toMatchObject({ tier: "critical", fallbackUsed: true, failedModelId: "claude-opus-5-6" });
-    expect((await simulate(post({ prompt: "", policyId: "balanced-default" }))).status).toBe(400);
-    expect((await simulate(post({ prompt: "hi", policyId: "nope" }))).status).toBe(400);
+    expect((await simulate(post({ prompt: "", policyId: "balanced-default" }, ME))).status).toBe(400);
+    expect((await simulate(post({ prompt: "hi", policyId: "nope" }, ME))).status).toBe(400);
   });
 
   it("POST /router/simulate refuses wallet secrets and never repeats them", async () => {
     const key = "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318";
-    const res = await simulate(post({ prompt: `Is 0x${key} ok?`, policyId: "balanced-default" }));
+    const res = await simulate(post({ prompt: `Is 0x${key} ok?`, policyId: "balanced-default" }, ME));
     const text = await res.text();
     expect(res.status).toBe(400);
     expect(JSON.parse(text).error).toMatchObject({ code: "secret_detected", issues: [{ field: "prompt" }] });
     expect(text).not.toContain(key);
-    const tx = await simulate(post({ prompt: `Explain tx 0x${key}`, policyId: "balanced-default" }));
+    const tx = await simulate(post({ prompt: `Explain tx 0x${key}`, policyId: "balanced-default" }, ME));
     expect(tx.status).toBe(200);
   });
 
@@ -48,8 +49,8 @@ describe("existing routes", () => {
   });
 
   it("/keys: create, list, isolate, limit and revoke", async () => {
-    const mine = { "X-Triage-Owner": "owner_test_1" };
-    const other = { "X-Triage-Owner": "owner_test_2" };
+    const mine = signedIn(wallet("test_1"));
+    const other = signedIn(wallet("test_2"));
     expect((await listKeys(get())).status).toBe(401);
     const { activeCount } = await (await listKeys(get("", mine))).json();
     const made = [];

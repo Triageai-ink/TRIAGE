@@ -20,6 +20,9 @@ interface PromptComposerProps {
   value: string;
   onChange: (v: string) => void;
   onRun: () => void;
+  /** Set while no wallet is signed in: the run button then says this and calls onUnlock. */
+  unlockLabel: string | null;
+  onUnlock: () => void;
   onStarter: (s: StarterPrompt) => void;
   canRun: boolean;
   busy: boolean;
@@ -37,6 +40,8 @@ export default function PromptComposer({
   value,
   onChange,
   onRun,
+  unlockLabel,
+  onUnlock,
   onStarter,
   canRun,
   busy,
@@ -49,6 +54,10 @@ export default function PromptComposer({
   onByokProvider,
 }: PromptComposerProps) {
   const id = useId();
+  const submit = () => {
+    if (unlockLabel) onUnlock();
+    else if (canRun) onRun();
+  };
   const active = STARTER_PROMPTS.find((s) => s.prompt === value)?.id;
 
   return (
@@ -65,7 +74,7 @@ export default function PromptComposer({
             Run Live Prompt
           </button>
         </div>
-        <span className="rt-panel__hint">Starter prompts run straight away</span>
+        <span className="rt-panel__hint">{unlockLabel ? "Pick a starter prompt to preview it" : "Starter prompts run straight away"}</span>
       </div>
 
       <div className="rt-chips" role="group" aria-label="Starter prompts">
@@ -87,7 +96,7 @@ export default function PromptComposer({
         className="rt-composer"
         onSubmit={(e) => {
           e.preventDefault();
-          if (canRun) onRun();
+          submit();
         }}
       >
         <label htmlFor={`${id}-prompt`} className="sr-only">
@@ -105,7 +114,7 @@ export default function PromptComposer({
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
-              if (canRun) onRun();
+              submit();
             }
           }}
         />
@@ -153,8 +162,8 @@ export default function PromptComposer({
               · Ctrl/⌘ + Enter to run
             </span>
           </span>
-          <button type="submit" className="btn-enter rt-run" disabled={!canRun}>
-            {busy ? "ROUTING…" : "RUN"}
+          <button type="submit" className="btn-enter rt-run" disabled={!unlockLabel && !canRun}>
+            {unlockLabel ? unlockLabel.toUpperCase() : busy ? "ROUTING…" : "RUN"}
           </button>
         </div>
       </form>
