@@ -8,6 +8,7 @@
 import { z } from "zod";
 import type { CatalogueModel, CatalogueSource, ModelSpeedTier } from "@/types/triage";
 import { leaderboardModels } from "@/lib/mock-data";
+import { PREFERRED_FREE } from "@/lib/smart-router";
 
 const MODELS_URL = "https://openrouter.ai/api/v1/models";
 const FRESH_MS = 60 * 60_000;
@@ -295,17 +296,6 @@ export async function getCatalogue(): Promise<Catalogue> {
 /* Free models                                                         */
 /* ------------------------------------------------------------------ */
 
-/**
- * Best first. Neighbours come from different companies, so one provider's rate
- * limit doesn't take out several in a row. Checked against OpenRouter's list on
- * 2026-12-23.
- */
-const PREFERRED_FREE = [
-  "google/gemma-4-31b-it:free",
-  "nvidia/nemotron-3-ultra-550b-a55b:free",
-  "z-ai/glm-5.3:free",
-  "google/gemma-4-26b-a4b-it:free",
-];
 /** Picks any free model that can take the request. The last resort when named ones fail. */
 export const FREE_ROUTER = "openrouter/free";
 /** Models that aren't made for answering questions. */

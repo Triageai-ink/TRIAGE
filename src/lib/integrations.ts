@@ -1,14 +1,11 @@
 /**
- * Integrations Hub: endpoints, code snippets, MCP config and API-key helpers.
- * Change a host here and every snippet and config follows.
+ * Integrations Hub: endpoints, code snippets and API-key helpers.
+ * Change a host here and every snippet follows.
  */
 import { z } from "zod";
-import { LEADERBOARD_ENABLED } from "@/lib/features";
 import { JOBS, type JobId, type KeyStack } from "@/lib/smart-router";
 
 export const API_BASE_URL = "https://triage-two-eta.vercel.app/api/v1";
-/** SANDBOX: there is no MCP server yet, so configs show this in place of its address. */
-export const MCP_SERVER_URL = "TRIAGE_MCP_SERVER_URL";
 /** Router model id: lets TRIAGE pick the model per request. */
 export const ROUTER_MODEL = "triage/auto";
 /** Shown wherever a specific model is used as the example. */
@@ -106,97 +103,13 @@ curl ${API_BASE_URL}/chat/completions \\
   }
 }
 
-/* ------------------------------------------------------------------ */
-/* MCP                                                                 */
-/* ------------------------------------------------------------------ */
-
-export type McpClient = "cursor" | "claude-desktop" | "custom";
-export type McpAuth = "api-key" | "x402";
-
-export const MCP_CLIENTS: { id: McpClient; label: string; file: string; hint: string }[] = [
-  {
-    id: "cursor",
-    label: "Cursor",
-    file: "~/.cursor/mcp.json",
-    hint: "Global config, or .cursor/mcp.json inside a project. Cursor reads ${env:…} from your shell.",
-  },
-  {
-    id: "claude-desktop",
-    label: "Claude Desktop",
-    file: "claude_desktop_config.json",
-    hint: "In Claude Desktop's settings, choose Edit Config. Connects through mcp-remote, so Node.js must be installed.",
-  },
-  {
-    id: "custom",
-    label: "Custom Agent",
-    file: "mcp.json",
-    hint: "Any MCP client that supports the Streamable HTTP transport.",
-  },
-];
-
-export const MCP_AUTH_MODES: { id: McpAuth; label: string }[] = [
-  { id: "api-key", label: "API Key" },
-  { id: "x402", label: "x402 Wallet" },
-];
-
-/** Stands in for the agent's own public address. Never a private key. */
-export const SANDBOX_AGENT_WALLET = "YOUR_AGENT_WALLET_ADDRESS";
-
-/** Builds the MCP config object for a client and auth mode; always valid JSON. */
-export function mcpConfig(client: McpClient, auth: McpAuth): Record<string, unknown> {
-  const authHeaders: Record<string, string> =
-    auth === "api-key"
-      ? { Authorization: client === "cursor" ? "Bearer ${env:TRIAGE_API_KEY}" : "Bearer ${TRIAGE_API_KEY}" }
-      : { "X-Triage-Payment": "x402", "X-Triage-Wallet": SANDBOX_AGENT_WALLET };
-
-  let server: Record<string, unknown>;
-  switch (client) {
-    case "cursor":
-      server = { url: MCP_SERVER_URL, headers: authHeaders };
-      break;
-    case "claude-desktop": {
-      // mcp-remote bridges stdio to the remote server; headers go in as
-      // --header "Name:${VAR}" with the value in env, which avoids quoting issues.
-      const args = ["-y", "mcp-remote", MCP_SERVER_URL];
-      const env: Record<string, string> = {};
-      if (auth === "api-key") {
-        args.push("--header", "Authorization:${TRIAGE_AUTH_HEADER}");
-        env.TRIAGE_AUTH_HEADER = "Bearer YOUR_TRIAGE_API_KEY";
-      } else {
-        args.push("--header", "X-Triage-Payment:x402", "--header", "X-Triage-Wallet:${TRIAGE_WALLET}");
-        env.TRIAGE_WALLET = SANDBOX_AGENT_WALLET;
-      }
-      server = { command: "npx", args, env };
-      break;
-    }
-    case "custom":
-      server = { type: "http", url: MCP_SERVER_URL, headers: authHeaders };
-      break;
-  }
-  return { mcpServers: { triage: server } };
+/** A ready-to-run request with a new key filled in, to check that it works. */
+export function testCurl(secret: string): string {
+  return `curl ${API_BASE_URL}/chat/completions \\
+  -H "Authorization: Bearer ${secret}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model": "${ROUTER_MODEL}", "messages": [{"role": "user", "content": "Say hello in one sentence."}]}'`;
 }
-
-export const MCP_TOOLS: { name: string; args: string; description: string }[] = [
-  {
-    name: "route_prompt",
-    args: "prompt, policy?",
-    description: "Classifies a prompt and answers it with the best model for your policy.",
-  },
-  {
-    name: "check_crypto_trap",
-    args: "input, kind?",
-    description: "Checks a token, contract, approval or signature request for honeypot, phishing and rug-pull patterns.",
-  },
-  ...(LEADERBOARD_ENABLED
-    ? [
-        {
-          name: "get_leaderboard_top",
-          args: "category?, limit?",
-          description: "Returns the top models from the Crypto Trap Leaderboard, overall or by trap category.",
-        },
-      ]
-    : []),
-];
 
 /* ------------------------------------------------------------------ */
 /* API keys                                                            */

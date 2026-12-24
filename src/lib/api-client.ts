@@ -5,21 +5,9 @@
  * error (the { error: { code, message, issues } } shape from src/lib/api.ts)
  * or can't be reached, so pages handle failures in one way.
  */
-import type {
-  ClaimSubmissionResponse,
-  ListSubmissionsResponse,
-  RouteDecision,
-  RouterExecuteRequest,
-  RouterExecuteResponse,
-  RouterSimulateRequest,
-  ScamTestSubmission,
-  X402TestQuoteResponse,
-} from "@/types/triage";
 import type { ApiKeyRecord, CreateKeyResponse, ListKeysResponse } from "@/lib/integrations";
-import type { KeyStack, RecommendRequest, RecommendResponse } from "@/lib/smart-router";
+import { PREFERRED_FREE, type JobId, type KeyStack, type RecommendRequest, type RecommendResponse } from "@/lib/smart-router";
 import type { PaymentRequiredResponse } from "@/lib/payments";
-import type { TokenTierResponse } from "@/lib/token";
-import type { PayAsset } from "@/lib/x402";
 import { WALLET_REQUIRED, type NonceResponse, type SessionResponse, type VerifyRequest } from "@/lib/auth";
 import type { ApiError, ApiIssue } from "@/lib/api";
 
@@ -75,26 +63,12 @@ export const verifySignature = (body: VerifyRequest): Promise<SessionResponse> =
 export const logout = (): Promise<SessionResponse> => request("/auth/logout", { method: "POST" });
 
 /* ------------------------------------------------------------------ */
-/* Router & payments                                                   */
+/* Router                                                              */
 /* ------------------------------------------------------------------ */
-
-export function simulateRouteApi(req: RouterSimulateRequest, signal?: AbortSignal): Promise<RouteDecision> {
-  return request("/router/simulate", { ...json("POST", req), signal });
-}
-
-/** Runs the prompt on a real model. A byokKey is sent for this one request and never saved. */
-export function executeRouteApi(req: RouterExecuteRequest, signal?: AbortSignal): Promise<RouterExecuteResponse> {
-  return request("/router/execute", { ...json("POST", req), signal });
-}
 
 /** Every model that fits a job, ranked. Needs no wallet. */
 export function recommendModels(req: RecommendRequest, signal?: AbortSignal): Promise<RecommendResponse> {
   return request("/router/recommend", { ...json("POST", req), signal });
-}
-
-/** The test quote answers HTTP 402 on purpose: that's the x402 handshake's first step. */
-export function fetchTestQuote(asset: PayAsset): Promise<X402TestQuoteResponse> {
-  return request(`/x402/test-quote?asset=${asset}`, {}, [402]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -110,6 +84,31 @@ export function createKey(body: { name?: string; txHash?: string } & Partial<Key
   return request("/keys", json("POST", body), [402]);
 }
 
+/**
+ * One click to a free key: the top ":free" models for the job, saved as a
+ * preselected stack. Costs $0 and needs no wallet, whatever else is chosen on
+ * the page.
+ */
+export async function createFreeKey(job: JobId | null, customPrompt: string): Promise<CreateKeyResponse> {
+  const topFree = async (req: RecommendRequest) => {
+    const { source, preselectedModelIds } = await recommendModels({ ...req, filters: ["free"] });
+    // While the live list is down it has no free models, so name the usual ones.
+    return source === "built-in" ? PREFERRED_FREE : preselectedModelIds.filter((id) => id.endsWith(":free"));
+  };
+  let stackJob = job;
+  let selectedModels = await topFree({ job: job ?? "custom", customPrompt });
+  if (!selectedModels.length) {
+    // Nothing free does this job, so offer the best free models overall.
+    stackJob = null;
+    selectedModels = await topFree({ job: "custom" });
+  }
+  if (!selectedModels.length) throw new ApiClientError("No free models are available right now. Try again in a minute.", 503, "no_free_models");
+
+  const answer = await createKey({ job: stackJob, customPrompt: customPrompt || null, filters: ["free"], routingMode: "preselected", selectedModels });
+  if ("key" in answer) return answer;
+  throw new ApiClientError("One of these models just stopped being free, so no key was made. Nothing was charged. Try again.", 409, "no_longer_free");
+}
+
 /** Changes which models a key uses. The key itself stays the same. */
 export function updateKeyStack(id: string, stack: Partial<KeyStack>): Promise<ApiKeyRecord> {
   return request(`/keys/${encodeURIComponent(id)}`, json("PATCH", stack));
@@ -117,29 +116,4 @@ export function updateKeyStack(id: string, stack: Partial<KeyStack>): Promise<Ap
 
 export function revokeKey(id: string): Promise<ApiKeyRecord> {
   return request(`/keys/${encodeURIComponent(id)}`, { method: "DELETE" });
-}
-
-/* ------------------------------------------------------------------ */
-/* Token & bounties                                                    */
-/* ------------------------------------------------------------------ */
-
-export function getTokenTier(address: string): Promise<TokenTierResponse> {
-  return request(`/token/tier?address=${encodeURIComponent(address)}`);
-}
-
-export function listSubmissions(): Promise<ListSubmissionsResponse> {
-  return request("/bounties/submissions");
-}
-
-export type NewSubmissionBody = Pick<
-  ScamTestSubmission,
-  "category" | "title" | "payload" | "expectedVerdict" | "expectedBehaviour"
-> & { submittedBy: string; chain?: string };
-
-export function createSubmission(body: NewSubmissionBody): Promise<ScamTestSubmission> {
-  return request("/bounties/submissions", json("POST", body));
-}
-
-export function claimSubmission(id: string, address: string): Promise<ClaimSubmissionResponse> {
-  return request(`/bounties/submissions/${encodeURIComponent(id)}/claim`, json("POST", { address }));
 }

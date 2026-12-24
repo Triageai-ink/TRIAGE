@@ -9,18 +9,13 @@
  */
 import { createConfig, http, injected } from "wagmi";
 import { base, mainnet } from "wagmi/chains";
-import { demoWallet, DEMO_CONNECTOR_ID } from "./demo-wallet";
-
-export { DEMO_CONNECTOR_ID } from "./demo-wallet";
 
 export const SUPPORTED_CHAINS = [base, mainnet] as const;
 export const DEFAULT_CHAIN = base;
 
 export const wagmiConfig = createConfig({
   chains: SUPPORTED_CHAINS,
-  // The demo wallet can't sign in, so it's only of use on the token page. The switch is
-  // written out here so that builds without Phase 2 leave the demo wallet out completely.
-  connectors: process.env.NEXT_PUBLIC_ENABLE_PHASE2_TOKEN === "true" ? [injected(), demoWallet()] : [injected()],
+  connectors: [injected()],
   multiInjectedProviderDiscovery: true,
   transports: {
     [base.id]: http(),
@@ -43,10 +38,6 @@ export function chainName(chainId: number | undefined): string {
 
 export function isSupportedChain(chainId: number | undefined): boolean {
   return SUPPORTED_CHAINS.some((c) => c.id === chainId);
-}
-
-export function isDemoConnector(id: string | undefined): boolean {
-  return id === DEMO_CONNECTOR_ID;
 }
 
 /** "0x1234...abcd" */

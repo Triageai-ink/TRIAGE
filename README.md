@@ -20,11 +20,11 @@ npm run dev
 | --- | --- |
 | `/` | Landing: logo intro → welcome (ENTER) → main screen. The intro plays once per browser session; `/#welcome` and `/#main` link straight to a screen. |
 | `/leaderboard` | *Off by default, see [Launch switches](#launch-switches).* Crypto Trap Leaderboard. Filters, search, sort and the open model live in the URL (`?category=&q=&sort=&dir=&model=`), so any view can be shared. |
-| `/router` | Smart Router: a three-step builder that ranks live models for a job and saves up to 10 of them behind one API key, with an automatic cost summary and [USDC checkout](#payments) for paid models, plus the saved keys. Free keys need no wallet; paid ones need a [signed-in wallet](#wallet-sign-in). |
-| `/integrations` | Copy-paste setup guides, tabs synced to `?tab=`: Cursor and AI editors, Python, TypeScript, Telegram and trading bots, cURL, and a preview of the MCP config builder and x402 inspector. MCP and x402 traces are still simulated. |
+| `/router` | Smart Router: a three-step builder that ranks live models for a job and saves up to 10 of them behind one API key, with an automatic cost summary and [USDC checkout](#payments) for paid models, plus the saved keys. A one-click button makes a free key from the top free models, with no wallet; paid ones need a [signed-in wallet](#wallet-sign-in). |
+| `/integrations` | Copy-paste setup guides, tabs synced to `?tab=`: Cursor and AI editors, Python, TypeScript, Telegram and trading bots, and cURL or any REST app. |
 | `/docs` | How Triage works, API reference, security, payments and fees, and legal. The legal text is a draft; have a lawyer review it. |
-| `/playground` | Redirects to `/router`. The old playground code is still in `src/components/router/`, but no page links to it. |
-| `/token` | *Off by default, see [Launch switches](#launch-switches).* $TRIAGE token page: wallet status and discount tier (25% Starter, 30% Builder, 35% Scale), a savings calculator that works without a wallet, and a scam-test submission form with a Submissions & Rewards table and simulated claims. Balances, thresholds, submissions and claims are sandbox data. |
+| `/playground` | Redirects to `/router`. |
+| `/token` | Redirects to `/`. |
 
 ## Launch switches
 
@@ -33,7 +33,7 @@ Both are off unless set to `true`, in `.env.local` or your host's settings. They
 | Variable | While it's off |
 | --- | --- |
 | `NEXT_PUBLIC_ENABLE_LEADERBOARD` | No links to the leaderboard, `/leaderboard` redirects to `/`, and `/api/v1/leaderboard` answers 404. |
-| `NEXT_PUBLIC_ENABLE_PHASE2_TOKEN` | No $TRIAGE mentions, discounts or demo wallet, x402 quotes are USDC only, and `/token` redirects to `/`. `/api/v1/token/*`, `/api/v1/bounties/*` and `/api/v1/x402/*` answer 404. The nav shows a "Coming Soon" teaser instead. |
+| `NEXT_PUBLIC_ENABLE_PHASE2_TOKEN` | `/api/v1/token/*`, `/api/v1/bounties/*` and `/api/v1/x402/*` answer 404. These routes serve sample data and have no pages, so leave it off. |
 
 ## Wallet sign-in
 
@@ -114,25 +114,21 @@ Users pay per key; there is no account balance. A key costs the per-1M-token pri
 ## Layout
 
 - `src/app/globals.css`: the original design system (colours, Inter, nav, screens, ENTER button). Leave it as the source of truth.
-- `src/styles/pages.css`, `src/styles/leaderboard.css`, `src/styles/router.css`, `src/styles/integrations.css`, `src/styles/wallet.css`, `src/styles/token.css`, `src/styles/home.css`, `src/styles/docs.css`: additions for inner pages, built on the same tokens.
+- `src/styles/pages.css`, `src/styles/leaderboard.css`, `src/styles/router.css`, `src/styles/integrations.css`, `src/styles/wallet.css`, `src/styles/home.css`, `src/styles/docs.css`: additions for inner pages, built on the same tokens.
 - `src/types/triage.ts`: shared types (`LeaderboardModel`, `ComplexityTier`, `RoutingPolicy`, `RouteDecision`, `X402Quote`, `ScamTestSubmission`, …).
 - `src/lib/mock-data.ts`: **sample data**. All scores, prices and latencies are placeholders; replace before launch.
 - `src/lib/leaderboard.ts`: ranking, sorting, URL params and formatting.
 - `src/components/leaderboard/`: header & freshness badge, filter bar, sortable table, detail drawer.
 - `src/lib/router-sim.ts`: **simulated** Smart Router (classification, model selection, cost, latency, failover). Takes a `RouterSimulateRequest` and returns a `RouteDecision`, the shapes `POST /api/v1/router/simulate` will use in Step 6.
-- `src/lib/router-mock.ts`: starter prompts and sample responses.
-- `src/lib/integrations.ts`: the API host (there is no MCP server yet, so configs show a stand-in name for its address), quickstart snippets, MCP config builder, MCP tool list, and the zod schema for new API keys.
-- `src/lib/x402.ts`: **simulated** x402 flow on Base (`eip155:8453`): `X402Quote`, the base64 `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` payloads and the EIP-3009 typed data. Names stand in for addresses that don't exist yet, and the $TRIAGE price is a placeholder.
+- `src/lib/integrations.ts`: the API host, quickstart snippets, the test command for a new key, and the zod schema for new API keys.
+- `src/lib/x402.ts`: **simulated** quotes for `/api/v1/x402/test-quote`. Server only.
 - `src/lib/wallet.ts`: wagmi + viem config for Base (`eip155:8453`) and Ethereum. Browser wallets (MetaMask, Coinbase Wallet, Rabby…) are found via EIP-6963, with an injected fallback; no WalletConnect, so no projectId. Also wallet error messages for people.
-- `src/lib/demo-wallet.ts`: the **Demo Wallet** connector, a simulated public address for trying the token page without an extension. Only there while Phase 2 is on. No keys, no signing, so it can't sign in.
-- `src/components/home/`: the home main screen's three cards and, while Phase 2 is on, the $TRIAGE launch strip. Flip `LAUNCH_STATUS` in `src/lib/token.ts` to `isLive: true` with the `contractAddress` at launch, and the strip switches to "Triage is Live" with a copyable address.
-- `src/lib/token.ts`: **placeholder** $TRIAGE tiers, simulated balances, the savings calculator and the zod schema for scam-test submissions.
+- `src/components/home/`: the home main screen's three cards.
+- `src/lib/token.ts`: **placeholder** $TRIAGE tiers, simulated balances and the zod schema for scam-test submissions. Server only.
 - `src/components/wallet/`: app-wide wallet provider and signed-in session, the nav Connect Wallet button and its menu, and the connect-and-verify dialog.
-- `src/components/token/`: wallet status card, savings calculator, scam-test form and submissions table.
 - `src/lib/smart-router.ts`, `src/server/ranker.ts`, `src/server/key-stack.ts`: jobs, priorities and key-stack rules; ranking the live catalogue; checking a stack before it is saved.
-- `src/components/integrations/`: key builder, checkout summary, ranked models and saved keys (used on `/router`); platform guides, MCP config, quote inspector, handshake trace, copy button and code block (used on `/integrations`).
+- `src/components/integrations/`: key builder, checkout summary, ranked models and saved keys (used on `/router`); platform guides, copy button and code block (used on `/integrations`).
 - `src/lib/platforms.ts`: the setup guides. `src/lib/payments.ts`: key prices, fee and payment rules. `src/server/key-price.ts`: pricing a key from the live catalogue. `src/lib/usdc-checkout.ts`: the browser side of checkout. `src/server/usdc.ts`: checking a payment on Base.
 - `src/lib/wallet-list.ts`, `src/components/wallet/wallet-logos.ts`: the wallets in the connect dialog, their install links and logos (from RainbowKit, MIT).
-- `src/components/router/`: the old playground, not linked from any page.
 - `src/components/SiteNav.tsx`, `PageShell.tsx`, `Landing.tsx`: shared nav, inner-page frame, landing page.
 - `public/assets/img/`: logo mark, wordmark, main background.

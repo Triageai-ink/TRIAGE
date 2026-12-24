@@ -68,3 +68,41 @@ test("a stack with a paid model asks for a wallet and sends nothing", async ({ p
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(sent).toEqual([]);
 });
+
+test("one click makes a free key while paid models are selected, with a test command", async ({ page }) => {
+  const sent: Record<string, unknown>[] = [];
+  page.on("request", (r) => isCreate(r) && sent.push(r.postDataJSON()));
+  await page.goto("/router");
+  // The paid checkout is up, and stays as it was
+  await expect(createButton(page)).toHaveText(/^Connect Wallet & Pay \$\d+\.\d+ USDC$/);
+  await expect(page.locator(".ig-pay__total")).toContainText("$");
+  await expect(page.locator(".ig-free-alt")).toBeEnabled();
+
+  await page.locator(".ig-free__btn").click();
+  const reveal = page.locator(".ig-reveal");
+  await expect(reveal).toBeInViewport();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const secret = (await reveal.locator(".ig-reveal__key code").textContent())!;
+  expect(secret).toMatch(/^trg_sk_[0-9a-f]{32}$/);
+  const command = reveal.locator("pre");
+  await expect(command).toContainText("https://triage-two-eta.vercel.app/api/v1/chat/completions");
+  await expect(command).toContainText(`Authorization: Bearer ${secret}`);
+  await expect(reveal.getByRole("button", { name: "Copy test command" })).toBeVisible();
+
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ job: "coding", filters: ["free"], routingMode: "preselected" });
+  expect((sent[0].selectedModels as string[]).sort()).toEqual(["lab-c/gift:free", "lab-d/present:free"]);
+  await expect(page.locator(".ig-keys tbody tr")).toContainText("Free key");
+  await expect(createButton(page)).toHaveText(/^Connect Wallet & Pay/);
+
+  // The one next to the price does the same
+  await page.locator(".ig-free-alt").click();
+  await expect(page.locator(".ig-keys tbody tr")).toHaveCount(2);
+  await expect(reveal).toBeInViewport();
+});
+
+test("the wallet dialog lists only the six real wallets", async ({ page }) => {
+  await page.goto("/router");
+  await page.locator(".nav .wl-btn").click();
+  await expect(page.getByRole("dialog").locator(".wl-option__name")).toHaveText(["MetaMask", "Rabby", "Coinbase Wallet", "Phantom", "Rainbow", "Brave Wallet"]);
+});

@@ -9,5 +9,5 @@
 /** Leaderboard page, and every link to or mention of it. */
 export const LEADERBOARD_ENABLED = process.env.NEXT_PUBLIC_ENABLE_LEADERBOARD === "true";
 
-/** Phase 2: token page, demo wallet, discounts and paying with $TRIAGE. */
+/** Phase 2 API routes: token tiers, scam-test bounties and x402 quotes. Server only: they have no pages yet. */
 export const PHASE2_TOKEN_ENABLED = process.env.NEXT_PUBLIC_ENABLE_PHASE2_TOKEN === "true";

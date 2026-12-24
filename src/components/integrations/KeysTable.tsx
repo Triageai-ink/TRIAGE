@@ -2,9 +2,8 @@
 
 import { useEffect, useId, useState } from "react";
 import { MAX_ACTIVE_KEYS, type ApiKeyRecord } from "@/lib/integrations";
-import { formatDollars } from "@/lib/payments";
+import { formatDollars, formatUsd } from "@/lib/payments";
 import { FILTERS, JOBS } from "@/lib/smart-router";
-import { formatUsd } from "@/lib/router-sim";
 import { formatRelative, formatTimestamp } from "@/lib/leaderboard";
 import { revokeKey } from "@/lib/api-client";
 import { useWalletDialog } from "@/components/wallet/WalletProvider";

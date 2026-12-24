@@ -17,7 +17,7 @@ import {
   type RecommendResponse,
   type RoutingMode,
 } from "@/lib/smart-router";
-import { ApiClientError, createKey, recommendModels, updateKeyStack } from "@/lib/api-client";
+import { ApiClientError, createFreeKey, createKey, recommendModels, updateKeyStack } from "@/lib/api-client";
 import {
   CheckoutError,
   checkoutProvider,
@@ -67,6 +67,8 @@ export function createLabel(p: { signedIn: boolean; totalUsd: number | null; can
   return p.totalUsd === 0 ? "Create Free Unified Key" : "Create Unified Key";
 }
 
+const FREE_KEY_LABEL = "Create Free Unified Key ($0)";
+
 /** What the button says while a key is being made. */
 type Stage = "check" | "pay" | "confirm" | "create";
 const STAGE_LABELS: Record<Stage, string> = {
@@ -93,7 +95,7 @@ interface KeyBuilderProps {
 export default function KeyBuilder({ owner, sessionLoading, keys, editing, onCreated, onUpdated, onCancel }: KeyBuilderProps) {
   const id = useId();
   const { openWallet } = useWalletDialog();
-  const { connected, isDemo } = useWallet();
+  const { connected } = useWallet();
   const { connector } = useConnection();
   const signedIn = !!owner;
 
@@ -117,6 +119,8 @@ export default function KeyBuilder({ owner, sessionLoading, keys, editing, onCre
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
   const [stage, setStage] = useState<Stage>("create");
+  /** The one-click free key, which ignores the models and prices chosen below it. */
+  const [free, setFree] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   /** The server's price, when it differed from the one on screen, and the choices it is for. */
   const [quoted, setQuoted] = useState<{ choices: string; creditUsd: number } | null>(null);
   /** Payments sent from this browser whose key hasn't been made yet. */
@@ -219,9 +223,22 @@ export default function KeyBuilder({ owner, sessionLoading, keys, editing, onCre
     return false;
   };
 
+  const makeFreeKey = async () => {
+    if (saving || free.busy) return;
+    setFree({ busy: true, error: null });
+    let error: string | null = null;
+    try {
+      const made = await createFreeKey(job, description);
+      onCreated(made.key, made.secret);
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+    setFree({ busy: false, error });
+  };
+
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (saving || waiting) return;
+    if (saving || waiting || free.busy) return;
     if (due && !owner) {
       openWallet();
       return;
@@ -318,6 +335,23 @@ export default function KeyBuilder({ owner, sessionLoading, keys, editing, onCre
           <code className="ig-mask">{editing.prefix}</code>). The key stays the same, so your app needs no change.
           {freeKey && " It’s a free key, so only free models are listed. To use paid models, create a new key."}
         </p>
+      )}
+
+      {!editing && (
+        <div className="ig-free">
+          <div className="ig-free__text">
+            <h3 className="ig-free__title">Start free in one click</h3>
+            <p className="ig-free__note">No wallet and no payment. Your key runs the top free models for what you’re building.</p>
+          </div>
+          <button type="button" className="btn-enter ig-free__btn" disabled={saving || free.busy} onClick={makeFreeKey}>
+            {free.busy ? STAGE_LABELS.create : FREE_KEY_LABEL}
+          </button>
+          {free.error && (
+            <p className="ig-error" role="alert">
+              {free.error}
+            </p>
+          )}
+        </div>
       )}
 
       <div className="ig-build__step" role="group" aria-labelledby={`${id}-s1`}>
@@ -496,15 +530,26 @@ export default function KeyBuilder({ owner, sessionLoading, keys, editing, onCre
                 onUseFree={useFreeModels}
               />
             )}
-            <button type="submit" className="btn-enter ig-create" disabled={saving || waiting || (due && !treasury)}>
-              {saving ? STAGE_LABELS[stage] : waiting ? "Checking price…" : createLabel({ signedIn, totalUsd, canPay: !!treasury, paid: !!paid })}
-            </button>
+            <div className="ig-build__actions">
+              <button type="submit" className="btn-enter ig-create" disabled={saving || waiting || free.busy || (due && !treasury)}>
+                {saving ? STAGE_LABELS[stage] : waiting ? "Checking price…" : createLabel({ signedIn, totalUsd, canPay: !!treasury, paid: !!paid })}
+              </button>
+              {/* The same free key as the button at the top, next to the price */}
+              {due && (
+                <button type="button" className="lb-btn-ghost ig-free-alt" disabled={saving || free.busy} onClick={makeFreeKey}>
+                  {free.busy ? STAGE_LABELS.create : FREE_KEY_LABEL}
+                </button>
+              )}
+            </div>
+            {due && free.error && (
+              <p className="ig-error">{free.error}</p>
+            )}
           </>
         )}
         {fieldError("form")}
         {!signedIn && due && (
           <p className="ig-build__hint">
-            You’ll {connected && !isDemo ? "verify" : "connect"} your wallet to pay for the key. Signing in is free: no gas and no transaction.
+            You’ll {connected ? "verify" : "connect"} your wallet to pay for the key. Signing in is free: no gas and no transaction.
           </p>
         )}
         {!signedIn && !editing && totalUsd === 0 && (

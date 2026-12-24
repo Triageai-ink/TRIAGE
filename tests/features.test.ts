@@ -2,8 +2,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { get, post } from "./helpers";
 
-/** Always on. `permanent: false` is HTTP 307. */
-const PLAYGROUND = { source: "/playground", destination: "/router", permanent: false };
+/** Pages that are gone, whatever the switches say. `permanent: false` is HTTP 307. */
+const GONE = [
+  { source: "/playground", destination: "/router", permanent: false },
+  { source: "/token", destination: "/", permanent: false },
+];
 
 /** Loads the modules afresh, because the switches are read once on import. */
 async function load(leaderboard?: string, token = leaderboard) {
@@ -37,13 +40,9 @@ const OFF = Object.fromEntries(Object.keys(ON).map((k) => [k, 404]));
 afterEach(() => vi.unstubAllEnvs());
 
 describe("launch switches", () => {
-  it.each([undefined, "", "false"])("hides the leaderboard and token when set to %j", async (value) => {
+  it.each([undefined, "", "false"])("hides the leaderboard and the Phase 2 API when set to %j", async (value) => {
     const { redirects, nav, testQuote, answers } = await load(value);
-    expect(redirects).toEqual([
-      PLAYGROUND,
-      { source: "/leaderboard", destination: "/", permanent: false },
-      { source: "/token", destination: "/", permanent: false },
-    ]);
+    expect(redirects).toEqual([...GONE, { source: "/leaderboard", destination: "/", permanent: false }]);
     expect(nav).toEqual(["Home", "Router", "Integrations", "Docs"]);
 
     expect(await answers()).toEqual(OFF);
@@ -73,8 +72,8 @@ describe("launch switches", () => {
   it('brings both back when set to "true"', async () => {
     const { redirects, nav, testQuote, answers } = await load("true");
     expect(await answers()).toEqual(ON);
-    expect(redirects).toEqual([PLAYGROUND]);
-    expect(nav).toEqual(["Home", "Router", "Integrations", "Docs", "Leaderboard", "Token"]);
+    expect(redirects).toEqual(GONE);
+    expect(nav).toEqual(["Home", "Router", "Integrations", "Docs", "Leaderboard"]);
 
     const res = testQuote(get("?asset=triage"));
     const body = await res.json();

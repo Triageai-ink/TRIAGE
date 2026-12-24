@@ -2,9 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PHASE2_TOKEN_ENABLED } from "@/lib/features";
 import SiteNav from "./SiteNav";
-import LaunchStatusStrip from "./home/LaunchStatusStrip";
 import FeatureCards from "./home/FeatureCards";
 
 type Screen = "intro" | "welcome" | "main";
@@ -118,7 +116,6 @@ export default function Landing() {
       <section {...screenProps("main", "screen--main", "Main")}>
         <SiteNav onHome={() => show("welcome", true)} />
         <main className="content hm">
-          {PHASE2_TOKEN_ENABLED && <LaunchStatusStrip />}
           <FeatureCards />
         </main>
       </section>

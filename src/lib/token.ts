@@ -1,5 +1,5 @@
 /**
- * $TRIAGE token: discount tiers, the spend calculator and scam-test bounties.
+ * $TRIAGE token: discount tiers and scam-test bounties. Server only.
  *
  * PLACEHOLDER: the token isn't deployed. Its address, price, tier thresholds,
  * wallet balances and bounty rewards are sandbox values until launch, when
@@ -7,27 +7,6 @@
  */
 import { z } from "zod";
 import type { BountyCategory } from "@/types/triage";
-import { ASSETS, TRIAGE_REFERENCE_PRICE_USD } from "./x402";
-
-/** The same placeholder token the x402 inspector quotes in. */
-export const TRIAGE_TOKEN = ASSETS.triage;
-export const TRIAGE_PRICE_USD = TRIAGE_REFERENCE_PRICE_USD;
-
-/* ------------------------------------------------------------------ */
-/* Launch status                                                       */
-/* ------------------------------------------------------------------ */
-
-export interface LaunchStatus {
-  /** Flip to true at launch: the home page switches to "Triage is Live". */
-  isLive: boolean;
-  /** The deployed $TRIAGE contract on Base, shown (and copyable) once live. */
-  contractAddress: `0x${string}` | null;
-}
-
-export const LAUNCH_STATUS: LaunchStatus = {
-  isLive: false,
-  contractAddress: null,
-};
 
 /* ------------------------------------------------------------------ */
 /* Discount tiers                                                      */
@@ -66,9 +45,6 @@ export function nextTier(balance: number): DiscountTier | null {
 /* Simulated balances                                                  */
 /* ------------------------------------------------------------------ */
 
-/** The Demo Wallet sits in Builder, so the connected state shows a tier. */
-export const DEMO_BALANCE = 12_500;
-
 // One per tier, plus one below Starter, so real wallets see every state.
 const SIMULATED_BALANCES = [640, 2_400, 18_000, 64_000];
 
@@ -76,8 +52,7 @@ const SIMULATED_BALANCES = [640, 2_400, 18_000, 64_000];
  * SIMULATED: a stable sandbox balance for an address. Nothing is read on-chain
  * because the token doesn't exist yet.
  */
-export function simulatedBalance(address: string, isDemo: boolean): number {
-  if (isDemo) return DEMO_BALANCE;
+export function simulatedBalance(address: string): number {
   let h = 0;
   for (const ch of address.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return SIMULATED_BALANCES[h % SIMULATED_BALANCES.length];
@@ -95,49 +70,8 @@ export interface TokenTierResponse {
   nextTier: DiscountTier | null;
   /** $TRIAGE still needed to reach nextTier (0 at the top tier). */
   toNextTier: number;
-  isDemo: boolean;
   /** True while balances are sandbox values, not read on-chain. */
   simulated: boolean;
-}
-
-/* ------------------------------------------------------------------ */
-/* Spend calculator                                                    */
-/* ------------------------------------------------------------------ */
-
-export const MAX_MONTHLY_SPEND = 1_000_000;
-export const SLIDER_MAX_SPEND = 20_000;
-export const DEFAULT_MONTHLY_SPEND = 2_000;
-
-export interface Savings {
-  standard: number;
-  discounted: number;
-  monthly: number;
-  annual: number;
-}
-
-export function savingsFor(monthlySpend: number, discountPct: number): Savings {
-  const monthly = (monthlySpend * discountPct) / 100;
-  return { standard: monthlySpend, discounted: monthlySpend - monthly, monthly, annual: monthly * 12 };
-}
-
-/** "2,000", "1,234.5", or null when it isn't an amount in range. */
-export function parseSpend(input: string): number | null {
-  const cleaned = input.replace(/[\s,$]/g, "");
-  if (!/^\d+(\.\d{0,2})?$/.test(cleaned)) return null;
-  const n = Number(cleaned);
-  return n <= MAX_MONTHLY_SPEND ? n : null;
-}
-
-const usd0 = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-const usd2 = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const num = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-
-/** Whole dollars from $10,000 up, cents below. */
-export function formatMoney(v: number): string {
-  return Math.abs(v) >= 10_000 ? usd0.format(v) : usd2.format(v);
-}
-export function formatTokens(v: number): string {
-  return num.format(v);
 }
 
 /* ------------------------------------------------------------------ */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { classifyPrompt } from "@/lib/router-sim";
-import { STARTER_PROMPTS } from "@/lib/router-mock";
+import { STARTER_PROMPTS } from "./starter-prompts";
 
 describe("classifier", () => {
   it.each([

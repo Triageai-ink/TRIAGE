@@ -13,7 +13,6 @@ export default function WalletButton() {
   const w = useWallet();
 
   if (session.address) return <WalletMenu address={session.address} />;
-  if (w.isDemo && w.address) return <WalletMenu address={w.address} demo />;
 
   return (
     <button

@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useConnect, useConnectors, useDisconnect, type Connector } from "wagmi";
 import type { Address } from "viem";
 import { ApiClientError } from "@/lib/api-client";
-import { DEMO_CONNECTOR_ID, shortAddress, walletErrorMessage } from "@/lib/wallet";
+import { shortAddress, walletErrorMessage } from "@/lib/wallet";
 import { walletOptions } from "@/lib/wallet-list";
 import WalletList from "./WalletList";
 import { useWalletSession } from "./WalletSession";
@@ -46,8 +46,6 @@ export default function WalletDialog({ open, onClose }: WalletDialogProps) {
     [connectors, open],
   );
   const installed = options.some((o) => o.connector);
-  /** Only registered with Phase 2 on; see src/lib/wallet.ts. */
-  const demo = connectors.find((c) => c.id === DEMO_CONNECTOR_ID);
 
   const verify = async (address: Address, chainId: number) => {
     setError(null);
@@ -67,8 +65,7 @@ export default function WalletDialog({ open, onClose }: WalletDialogProps) {
     setPendingKey(key);
     try {
       const { accounts, chainId } = await connect.mutateAsync({ connector });
-      if (connector.id === DEMO_CONNECTOR_ID) onClose();
-      else await verify(accounts[0], chainId);
+      await verify(accounts[0], chainId);
     } catch (e) {
       setError(walletErrorMessage(e, "connect"));
     } finally {
@@ -76,7 +73,7 @@ export default function WalletDialog({ open, onClose }: WalletDialogProps) {
     }
   };
 
-  const needsSignature = w.connected && !w.isDemo;
+  const needsSignature = w.connected;
 
   return (
     <dialog
@@ -136,29 +133,6 @@ export default function WalletDialog({ open, onClose }: WalletDialogProps) {
                   : "No wallet found in this browser. Install one, then reload this page. On a phone, open Triage in your wallet app’s built-in browser."}
               </p>
               <WalletList options={options} pendingKey={pendingKey} disabled={connect.isPending} onConnect={(o) => doConnect(o.connector, o.key)} />
-
-              {demo && !w.isDemo && (
-                <>
-                  <div className="wl-or" aria-hidden="true">
-                    <span>or</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="wl-option wl-option--demo"
-                    onClick={() => doConnect(demo, demo.id)}
-                    disabled={connect.isPending}
-                  >
-                    <span className="wl-option__icon wl-option__icon--demo" aria-hidden="true">
-                      ◆
-                    </span>
-                    <span className="wl-option__name">
-                      Use Demo Wallet
-                      <span className="wl-option__desc">A simulated address for the token page. It can’t sign in.</span>
-                    </span>
-                    <span className="rt-tag rt-tag--sim">Sandbox</span>
-                  </button>
-                </>
-              )}
             </>
           )}
 

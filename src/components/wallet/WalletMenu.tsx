@@ -8,7 +8,7 @@ import { useWalletSession } from "./WalletSession";
 import { useWallet } from "./useWallet";
 
 /** The signed-in wallet's address in the nav, with a small menu under it. */
-export default function WalletMenu({ address, demo = false }: { address: string; demo?: boolean }) {
+export default function WalletMenu({ address }: { address: string }) {
   const id = useId();
   const w = useWallet();
   const { signOut } = useWalletSession();
@@ -56,7 +56,7 @@ export default function WalletMenu({ address, demo = false }: { address: string;
         className="wl-btn is-connected"
         aria-expanded={open}
         aria-controls={`${id}-panel`}
-        aria-label={`Wallet ${shortAddress(address)}${demo ? ", demo" : ""}`}
+        aria-label={`Wallet ${shortAddress(address)}`}
         onClick={() => {
           setError(null);
           setOpen((o) => !o);
@@ -64,7 +64,6 @@ export default function WalletMenu({ address, demo = false }: { address: string;
       >
         <span className="wl-btn__dot" aria-hidden="true" />
         <span className="wl-btn__addr">{shortAddress(address)}</span>
-        {demo && <span className="wl-btn__tag">Demo</span>}
       </button>
 
       <div id={`${id}-panel`} className="wl-menu__panel" hidden={!open}>
@@ -72,41 +71,37 @@ export default function WalletMenu({ address, demo = false }: { address: string;
           <code title={address}>{shortAddress(address)}</code>
           <CopyButton text={address} label="address" />
         </div>
-        {demo ? (
-          <p className="wl-menu__text">A simulated wallet. It can’t sign in, so keys and prompts need a real one.</p>
-        ) : (
-          <ul className="wl-menu__list">
-            <li>
-              <strong>Private Storage Active</strong>
-              <span>Keys and usage are tied to this wallet.</span>
-            </li>
-            <li>
-              <strong>Payment Ready (USDC)</strong>
-              <span>
-                Pay once per API key on Base. You approve every payment in your wallet.
-                {w.connected && w.chainId !== DEFAULT_CHAIN.id && (
-                  <>
-                    {" "}
-                    <button
-                      type="button"
-                      className="ig-link"
-                      disabled={switchChain.isPending}
-                      onClick={() => {
-                        setError(null);
-                        switchChain.mutate(
-                          { chainId: DEFAULT_CHAIN.id },
-                          { onError: (e) => setError(walletErrorMessage(e, "switch")) },
-                        );
-                      }}
-                    >
-                      {switchChain.isPending ? "Confirm in wallet…" : "Switch to Base"}
-                    </button>
-                  </>
-                )}
-              </span>
-            </li>
-          </ul>
-        )}
+        <ul className="wl-menu__list">
+          <li>
+            <strong>Private Storage Active</strong>
+            <span>Keys and usage are tied to this wallet.</span>
+          </li>
+          <li>
+            <strong>Payment Ready (USDC)</strong>
+            <span>
+              Pay once per API key on Base. You approve every payment in your wallet.
+              {w.connected && w.chainId !== DEFAULT_CHAIN.id && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="ig-link"
+                    disabled={switchChain.isPending}
+                    onClick={() => {
+                      setError(null);
+                      switchChain.mutate(
+                        { chainId: DEFAULT_CHAIN.id },
+                        { onError: (e) => setError(walletErrorMessage(e, "switch")) },
+                      );
+                    }}
+                  >
+                    {switchChain.isPending ? "Confirm in wallet…" : "Switch to Base"}
+                  </button>
+                </>
+              )}
+            </span>
+          </li>
+        </ul>
         {error && (
           <p className="ig-error" role="alert">
             {error}

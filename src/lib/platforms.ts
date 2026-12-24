@@ -1,7 +1,7 @@
 /** The Integrations page: how to plug a Triage key into each kind of app. */
 import { API_BASE_URL, ROUTER_MODEL, quickstartSnippet } from "@/lib/integrations";
 
-export type PlatformId = "cursor" | "python" | "typescript" | "bots" | "rest" | "preview";
+export type PlatformId = "cursor" | "python" | "typescript" | "bots" | "rest";
 
 export interface PlatformStep {
   title: string;
@@ -13,7 +13,6 @@ export interface Platform {
   id: PlatformId;
   label: string;
   title: string;
-  /** Empty for the preview tab, which has its own content. */
   steps: PlatformStep[];
   note?: string;
 }
@@ -126,13 +125,9 @@ export const PLATFORMS: Platform[] = [
       },
     ],
   },
-  { id: "preview", label: "MCP & x402 Preview", title: "MCP Server & x402 Preview", steps: [] },
 ];
 
-export type PreviewTab = "mcp" | "x402";
-
-/** Which platform (and preview) ?tab= opens. "mcp" and "x402" are also links from before this page existed. */
-export function readTab(param: string | null): { platform: PlatformId; preview: PreviewTab } {
-  if (param === "mcp" || param === "x402") return { platform: "preview", preview: param };
-  return { platform: PLATFORMS.find((p) => p.id === param)?.id ?? "cursor", preview: "mcp" };
+/** Which platform ?tab= opens. Anything unknown, such as a tab that no longer exists, opens the first. */
+export function readTab(param: string | null): PlatformId {
+  return PLATFORMS.find((p) => p.id === param)?.id ?? PLATFORMS[0].id;
 }

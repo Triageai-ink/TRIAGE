@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { STARTER_PROMPTS } from "@/lib/router-mock";
+import { STARTER_PROMPTS } from "./starter-prompts";
 import { findSecret } from "@/server/secret-shield";
 
 // Public throwaway values from wallet documentation and test suites.

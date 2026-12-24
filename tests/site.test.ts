@@ -76,14 +76,22 @@ describe("/router", () => {
     }
     expect(out).not.toMatch(/MCP|x402|role="tab"/);
   });
+
+  it("offers a free key above the builder's steps before anything is picked or connected", () => {
+    const button = out.match(/<button[^>]*ig-free__btn[^>]*>[^<]*/)![0];
+    expect(button).toContain("Create Free Unified Key ($0)");
+    expect(button).not.toContain("disabled");
+    expect(out.indexOf(button)).toBeLessThan(out.indexOf("What are you building?"));
+  });
 });
 
 describe("/integrations", () => {
   it("covers every platform with something to copy, and links to the Router", () => {
     const out = page("/integrations", IntegrationsPage);
     for (const t of ["Plug Triage Into Anything.", "Drop one base URL and key into your favorite tools in 60 seconds.", "Need a key?", "Build one in Router"]) expect(text(out)).toContain(t);
-    expect(out.match(/role="tab"/g)).toHaveLength(6);
-    for (const p of PLATFORMS.filter((x) => x.id !== "preview")) {
+    expect(out.match(/role="tab"/g)).toHaveLength(5);
+    expect(out).not.toMatch(/MCP|x402|sandbox|simulated|preview/i);
+    for (const p of PLATFORMS) {
       const code = p.steps.flatMap((s) => s.copy ?? []).map((c) => c.code).join("\n");
       expect(code, p.id).toContain(API_BASE_URL);
       expect(code, p.id).toContain("triage/auto");
@@ -91,12 +99,9 @@ describe("/integrations", () => {
     }
   });
 
-  it("opens the tab in the address, including older MCP and x402 links", () => {
-    expect(readTab(null)).toEqual({ platform: "cursor", preview: "mcp" });
-    expect(readTab("api").platform).toBe("cursor");
-    expect(readTab("bots").platform).toBe("bots");
-    expect(readTab("mcp")).toEqual({ platform: "preview", preview: "mcp" });
-    expect(readTab("x402")).toEqual({ platform: "preview", preview: "x402" });
+  it("opens the tab in the address, and the first one for tabs that no longer exist", () => {
+    expect(readTab("bots")).toBe("bots");
+    for (const gone of [null, "api", "mcp", "x402", "preview"]) expect(readTab(gone)).toBe("cursor");
     expect(page("/integrations", IntegrationsPage, "tab=python")).toMatch(/aria-selected="true"[^>]*>Python</);
   });
 });
