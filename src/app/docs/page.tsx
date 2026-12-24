@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
+import SocialLinks from "@/components/SocialLinks";
 import DocsNav, { type DocsLink } from "@/components/docs/DocsNav";
 import CodeBlock from "@/components/integrations/CodeBlock";
 import { API_BASE_URL, EXAMPLE_MODEL, ROUTER_MODEL } from "@/lib/integrations";
@@ -24,6 +25,7 @@ const SECTIONS: DocsLink[] = [
   { id: "security", label: "Security & Wallet Shield" },
   { id: "payments", label: "Payments & Fees" },
   { id: "legal", label: "Legal" },
+  { id: "community", label: "Community & Official Links" },
 ];
 
 const REQUEST = `curl ${API_BASE_URL}/chat/completions \\
@@ -344,6 +346,11 @@ export default function DocsPage() {
               <li>Crypto assets are volatile and you can lose everything. Smart contracts, wallets and networks can fail.</li>
               <li>Nothing from Triage or its models is financial, investment, legal or tax advice.</li>
             </ul>
+          </Section>
+
+          <Section index={5}>
+            <p>Building with Triage? Follow us for updates and support.</p>
+            <SocialLinks />
           </Section>
         </div>
       </div>

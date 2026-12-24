@@ -22,7 +22,7 @@ npm run dev
 | `/leaderboard` | *Off by default, see [Launch switches](#launch-switches).* Crypto Trap Leaderboard. Filters, search, sort and the open model live in the URL (`?category=&q=&sort=&dir=&model=`), so any view can be shared. |
 | `/router` | Smart Router: a three-step builder that ranks live models for a job and saves up to 10 of them behind one API key, with an automatic cost summary and [USDC checkout](#payments) for paid models, plus the saved keys. A one-click button makes a free key from the top free models, with no wallet; paid ones need a [signed-in wallet](#wallet-sign-in). |
 | `/integrations` | Copy-paste setup guides, tabs synced to `?tab=`: Cursor and AI editors, Python, TypeScript, Telegram and trading bots, and cURL or any REST app. |
-| `/docs` | How Triage works, API reference, security, payments and fees, and legal. The legal text is a draft; have a lawyer review it. |
+| `/docs` | How Triage works, API reference, security, payments and fees, legal, and official links. The legal text is a draft; have a lawyer review it. |
 | `/playground` | Redirects to `/router`. |
 | `/token` | Redirects to `/`. |
 
@@ -114,7 +114,7 @@ Users pay per key; there is no account balance. A key costs the per-1M-token pri
 ## Layout
 
 - `src/app/globals.css`: the original design system (colours, Inter, nav, screens, ENTER button). Leave it as the source of truth.
-- `src/styles/pages.css`, `src/styles/leaderboard.css`, `src/styles/router.css`, `src/styles/integrations.css`, `src/styles/wallet.css`, `src/styles/home.css`, `src/styles/docs.css`: additions for inner pages, built on the same tokens.
+- `src/styles/pages.css`, `src/styles/leaderboard.css`, `src/styles/router.css`, `src/styles/integrations.css`, `src/styles/wallet.css`, `src/styles/home.css`, `src/styles/docs.css`, `src/styles/footer.css`: additions for inner pages, built on the same tokens.
 - `src/types/triage.ts`: shared types (`LeaderboardModel`, `ComplexityTier`, `RoutingPolicy`, `RouteDecision`, `X402Quote`, `ScamTestSubmission`, …).
 - `src/lib/mock-data.ts`: **sample data**. All scores, prices and latencies are placeholders; replace before launch.
 - `src/lib/leaderboard.ts`: ranking, sorting, URL params and formatting.
@@ -130,5 +130,6 @@ Users pay per key; there is no account balance. A key costs the per-1M-token pri
 - `src/components/integrations/`: key builder, checkout summary, ranked models and saved keys (used on `/router`); platform guides, copy button and code block (used on `/integrations`).
 - `src/lib/platforms.ts`: the setup guides. `src/lib/payments.ts`: key prices, fee and payment rules. `src/server/key-price.ts`: pricing a key from the live catalogue. `src/lib/usdc-checkout.ts`: the browser side of checkout. `src/server/usdc.ts`: checking a payment on Base.
 - `src/lib/wallet-list.ts`, `src/components/wallet/wallet-logos.ts`: the wallets in the connect dialog, their install links and logos (from RainbowKit, MIT).
-- `src/components/SiteNav.tsx`, `PageShell.tsx`, `Landing.tsx`: shared nav, inner-page frame, landing page.
+- `src/components/SiteNav.tsx`, `SiteFooter.tsx`, `PageShell.tsx`, `Landing.tsx`: shared nav and footer, inner-page frame, landing page.
+- `src/lib/social.ts`: the official X account, and optional `telegram` and `github` addresses. Set one and its link appears in the footer and docs.
 - `public/assets/img/`: logo mark, wordmark, main background.
