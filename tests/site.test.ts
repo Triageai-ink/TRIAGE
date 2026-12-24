@@ -109,6 +109,20 @@ describe("/integrations", () => {
 });
 
 describe("/docs", () => {
+  it("opens with the Vision section, first in the page and the sidebar", () => {
+    const out = page("/docs", DocsPage);
+    expect(out.match(/<nav class="dc-nav".*?<\/nav>/)![0]).toMatch(/^<nav[^>]*><a href="#vision"[^>]*>Vision<\/a><a href="#how-it-works"/);
+    expect([...out.matchAll(/<section id="([^"]+)"/g)].map((m) => m[1])).toEqual(["vision", "how-it-works", "api", "security", "payments", "legal", "community"]);
+    const vision = out.match(/<section id="vision".*?<\/section>/)![0];
+    expect(vision).toContain(">Vision</h2>");
+    expect([...vision.matchAll(/<p>(.*?)<\/p>/g)].map((m) => m[1])).toEqual([
+      "Triage is being built around a simple idea: developers should not have to juggle dozens of AI accounts, guess which model fits each task, or overpay for frontier models when a faster, cheaper one can do the job just as well.",
+      "Our Smart Router and Unified API are the foundation of that vision. By bringing over 480 live AI models behind a single OpenAI-compatible key—with automatic ranking, failover routing, wallet-free free keys, and direct pay-per-key settlement in USDC on Base—we are building an access layer where every prompt goes to the right model at a transparent price.",
+      "Routing is only the starting point. As teams and autonomous agents rely on AI across coding, trading, research, and production workflows, the longer-term vision extends into deeper reliability, model safety benchmarking, and seamless onchain settlement—so both human developers and autonomous software can discover, route, and pay for intelligence without friction or vendor lock-in.",
+      "The bigger picture is a single, neutral routing layer for the AI economy: one key, live model selection, and transparent pay-as-you-go economics that put developers back in control of quality, speed, and cost.",
+    ]);
+  });
+
   it("has every section and the fee table", () => {
     const out = text(page("/docs", DocsPage));
     for (const t of ["How Triage Works", "480+ models", "API Reference", "POST /api/v1/chat/completions", "Security & Wallet Shield", "SHA-256", "Payments & Fees", "$8.80", "Terms of Service", "Privacy Policy", "Non-Custodial & Crypto Risk Disclaimer", "Community & Official Links"]) {

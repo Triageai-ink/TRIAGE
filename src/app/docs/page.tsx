@@ -20,6 +20,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 const SECTIONS: DocsLink[] = [
+  { id: "vision", label: "Vision" },
   { id: "how-it-works", label: "How Triage Works" },
   { id: "api", label: "API Reference" },
   { id: "security", label: "Security & Wallet Shield" },
@@ -109,6 +110,30 @@ export default function DocsPage() {
         <div className="dc-body">
           <Section index={0}>
             <p>
+              Triage is being built around a simple idea: developers should not have to juggle dozens of AI accounts,
+              guess which model fits each task, or overpay for frontier models when a faster, cheaper one can do the
+              job just as well.
+            </p>
+            <p>
+              Our Smart Router and Unified API are the foundation of that vision. By bringing over 480 live AI models
+              behind a single OpenAI-compatible key—with automatic ranking, failover routing, wallet-free free keys,
+              and direct pay-per-key settlement in USDC on Base—we are building an access layer where every prompt
+              goes to the right model at a transparent price.
+            </p>
+            <p>
+              Routing is only the starting point. As teams and autonomous agents rely on AI across coding, trading,
+              research, and production workflows, the longer-term vision extends into deeper reliability, model safety
+              benchmarking, and seamless onchain settlement—so both human developers and autonomous software can
+              discover, route, and pay for intelligence without friction or vendor lock-in.
+            </p>
+            <p>
+              The bigger picture is a single, neutral routing layer for the AI economy: one key, live model selection,
+              and transparent pay-as-you-go economics that put developers back in control of quality, speed, and cost.
+            </p>
+          </Section>
+
+          <Section index={1}>
+            <p>
               Triage gives you one API key for many AI models. You say what you’re building, and the Smart Router ranks{" "}
               <Suspense fallback={MODEL_COUNT_FALLBACK}>
                 <ModelCount />
@@ -148,7 +173,7 @@ export default function DocsPage() {
             </p>
           </Section>
 
-          <Section index={1}>
+          <Section index={2}>
             <p>
               The API follows OpenAI’s format, so official OpenAI SDKs work once you change the base URL and key.
             </p>
@@ -208,7 +233,7 @@ export default function DocsPage() {
             </p>
           </Section>
 
-          <Section index={2}>
+          <Section index={3}>
             <h3>Wallet Shield</h3>
             <p>
               Before anything is sent to a model, Triage checks it for seed phrases and private keys (EVM, Bitcoin and Solana). If it
@@ -236,7 +261,7 @@ export default function DocsPage() {
             </ul>
           </Section>
 
-          <Section index={3}>
+          <Section index={4}>
             <ul>
               <li>
                 <strong>Free models:</strong> $0. If every model on your key is free, there is nothing to pay and no wallet to connect.
@@ -303,7 +328,7 @@ export default function DocsPage() {
             </p>
           </Section>
 
-          <Section index={4}>
+          <Section index={5}>
             <p className="dc-date">Last updated December 23, 2026</p>
             <h3 id="terms">Terms of Service</h3>
             <ul>
@@ -348,7 +373,7 @@ export default function DocsPage() {
             </ul>
           </Section>
 
-          <Section index={5}>
+          <Section index={6}>
             <p>Building with Triage? Follow us for updates and support.</p>
             <SocialLinks />
           </Section>
