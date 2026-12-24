@@ -74,9 +74,10 @@ Everything works without a key: live requests then get a sandbox reply. To turn 
 
 One `trg_sk_...` key, created on `/router`, works with any OpenAI SDK at `https://triage-two-eta.vercel.app/api/v1`.
 
-- **Model**: `triage/auto`, `auto` or none uses what is saved with the key. Any OpenRouter id runs exactly that model, with no backup.
+- **Model**: `triage/auto`, `auto` or none uses what is saved with the key. Any OpenRouter id runs exactly that model, with no backup, unless it ends in `:free`.
+- **Free models**: a `:free` id, or any request on a free key, moves on to other free models if one is busy, down, retired or silent for 8 seconds: up to 6 more, the last being `openrouter/free`, within 25 seconds in total. This also goes beyond a free key's own stack. The model that answered is in `model`, `X-Triage-Model` and the usage log.
 - **Auto Route** keys (`routingMode: "auto"`) pick from the whole catalogue using the key's saved job and priorities. If the server's OpenRouter credit runs out, a free model answers.
-- **Preselected Stack** keys (`routingMode: "preselected"`, 1 to 10 `selectedModels`) only ever use those models: the best one for the prompt first, then the next if it fails.
+- **Preselected Stack** keys (`routingMode: "preselected"`, 1 to 10 `selectedModels`) only ever use those models (except on a free key): the best one for the prompt first, then the next if it fails.
 - **`X-Triage-Policy`** (`lowest-cost | balanced | max-security`) only applies to keys saved without a job, priorities or models.
 - **Managing keys** (own keys only): `POST /api/v1/keys` takes `name` (optional, named after the job if left out), `txHash` (paid models only, see [Payments](#payments)), `job`, `customPrompt`, `filters`, `routingMode` and `selectedModels`; `PATCH /api/v1/keys/:id` changes the models behind a key without changing the key.
 - **Images and audio**: `modalities`, `audio` and `image_config` are passed on to models that support them. Models that OpenRouter only serves through its separate image or video APIs can't be used.
@@ -92,7 +93,7 @@ Keys and usage metadata are saved in Supabase (`triage_api_keys`, `triage_usage_
 
 - **Per IP address** (`src/proxy.ts`): 10 requests a minute to `POST /api/v1/router/execute`, 60 a minute to `POST /api/v1/router/simulate`, 60 a minute to `POST /api/v1/chat/completions`, 60 a minute to `POST /api/v1/router/recommend`, and 60 a minute to all other `/api/v1` routes together. Every answer has `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers. Beyond that the answer is HTTP 429 with a `Retry-After` header.
 - **Free keys without a wallet** (`ANONYMOUS_KEY_LIMIT` in `src/app/api/v1/keys/route.ts`): 10 a day per IP address, and 5 active per browser.
-- **Site-wide** (`src/server/daily-cap.ts`): `DAILY_LIVE_REQUEST_CAP` requests a day on the server's key (default 200, resets at midnight UTC, `0` turns them off). Requests with a user's own key don't count. One request can try up to three models if the first ones fail, plus three free ones if credit runs out; a Preselected Stack key can try each model in its stack.
+- **Site-wide** (`src/server/daily-cap.ts`): `DAILY_LIVE_REQUEST_CAP` requests a day on the server's key (default 200, resets at midnight UTC, `0` turns them off). Requests with a user's own key don't count. One request can try up to three models if the first ones fail, plus three free ones if credit runs out; a Preselected Stack key can try each model in its stack, and a free-model request up to seven free ones.
 
 **Before going public on Vercel:**
 

@@ -106,7 +106,8 @@ async function send(
   timeoutMs: number,
   read: (res: Response) => Promise<unknown> = (res) => res.json(),
 ): Promise<{ data: unknown; status: number }> {
-  const timeout = AbortSignal.timeout(timeoutMs);
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), timeoutMs);
 
   let res: Response;
   let data: unknown;
@@ -118,15 +119,17 @@ async function send(
       cache: "no-store",
       // A redirect could carry the key and prompt to another host.
       redirect: "error",
-      signal: AbortSignal.any([signal, timeout]),
+      signal: AbortSignal.any([signal, timeout.signal]),
     });
     data = await read(res).catch((err) => {
-      if (timeout.aborted || signal.aborted) throw err;
+      if (timeout.signal.aborted || signal.aborted) throw err;
       return null;
     });
   } catch {
     // The original error is dropped on purpose: it could quote the key.
-    throw new ProviderError(timeout.aborted ? "timeout" : "unavailable");
+    throw new ProviderError(timeout.signal.aborted ? "timeout" : "unavailable");
+  } finally {
+    clearTimeout(timer);
   }
   if (provider === "openrouter" && res.status !== 401 && outOfCreditBody.safeParse(data).success) {
     throw new ProviderError("no_credit", res.status);

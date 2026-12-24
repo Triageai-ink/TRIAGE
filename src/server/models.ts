@@ -306,6 +306,8 @@ const PREFERRED_FREE = [
   "z-ai/glm-5.3:free",
   "google/gemma-4-26b-a4b-it:free",
 ];
+/** Picks any free model that can take the request. The last resort when named ones fail. */
+export const FREE_ROUTER = "openrouter/free";
 /** Models that aren't made for answering questions. */
 export const NOT_CHAT = /guard|safety|moderation|toolcall|embed|rerank/i;
 

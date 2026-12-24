@@ -5,6 +5,10 @@
  * Model: "triage/auto", "auto" or none uses the stack saved with the key: only
  * its chosen models ("preselected"), or the best ones for its job and filters
  * ("auto"). Any OpenRouter id, e.g. "openai/gpt-4o-mini", runs exactly that model.
+ * Free models are the exception: a ":free" id, and anything on a free key, moves
+ * on to other free models if the first one fails.
+ *
+ * Error messages never name the upstream provider.
  *
  * Optional headers:
  *   X-Triage-Policy    lowest-cost | balanced | max-security. Only for keys saved
@@ -151,12 +155,12 @@ function eventStream(body: ReturnType<typeof completion>, includeUsage: boolean)
 
 const storageDown = () => openAiError(503, "storage_unavailable", "API keys can't be checked right now. Try again in a minute.");
 
-function failure(err: unknown, own: boolean, { auto, stack }: GatewayRoute) {
+function failure(err: unknown, own: boolean, { auto, stack, cascade }: GatewayRoute) {
   if (err instanceof DailyCapError) {
     const res =
       err.kind === "reached"
-        ? openAiError(429, "daily_cap_reached", "Today's shared credit is used up. Send your own OpenRouter key in the X-OpenRouter-Key header to keep going, or come back after midnight UTC.")
-        : openAiError(503, "live_unavailable", "The gateway is unavailable for now. Try again in a minute, or send your own OpenRouter key in the X-OpenRouter-Key header.");
+        ? openAiError(429, "daily_cap_reached", "Today's shared credit is used up. Use your own upstream model provider key to keep going (see the docs), or come back after midnight UTC.")
+        : openAiError(503, "live_unavailable", "The gateway is unavailable for now. Try again in a minute, or use your own upstream model provider key (see the docs).");
     res.headers.set("Retry-After", String(err.retryAfterSeconds));
     return res;
   }
@@ -165,21 +169,21 @@ function failure(err: unknown, own: boolean, { auto, stack }: GatewayRoute) {
   switch (err.kind) {
     case "bad_key":
       return own
-        ? openAiError(401, "byok_rejected", "OpenRouter didn't accept the key in X-OpenRouter-Key.")
+        ? openAiError(401, "byok_rejected", "The upstream model provider didn't accept your own key.")
         : openAiError(502, "provider_bad_key", "The AI provider rejected the server's key. The gateway is unavailable for now.");
     case "no_credit":
       return own
-        ? openAiError(402, "byok_no_credit", "Your OpenRouter account is out of credit.")
-        : openAiError(502, "provider_no_credit", stack ? "The server is out of credit for the models saved with this key. Add a free model to it on the Router page, or send your own OpenRouter key in the X-OpenRouter-Key header." : `The server is out of credit for this model. Try "${ROUTER_MODEL}", or send your own OpenRouter key in the X-OpenRouter-Key header.`);
+        ? openAiError(402, "byok_no_credit", "Your upstream model provider account is out of credit.")
+        : openAiError(502, "provider_no_credit", stack ? "The server is out of credit for the models saved with this key. Add a free model to it on the Router page, or use your own upstream model provider key (see the docs)." : `The server is out of credit for this model. Try "${ROUTER_MODEL}", or use your own upstream model provider key (see the docs).`);
     case "rate_limited":
-      return openAiError(429, "provider_rate_limited", "The model is busy or its rate limit was reached. Try again in a minute.");
+      return openAiError(429, "provider_rate_limited", cascade ? "Every free model is busy right now. Try again in a minute." : "The model is busy or its rate limit was reached. Try again in a minute.");
     case "timeout":
       return openAiError(504, "provider_timeout", "The model took too long to answer. Try again, or use a shorter prompt.");
     case "no_answer":
       return openAiError(502, "provider_no_answer", "The model returned an empty answer. Try again.");
     case "unavailable":
       if (err.status === 404 && !auto && !stack) {
-        return openAiError(404, "model_not_found", "OpenRouter can't run that model. Use an id from GET /api/v1/models.", "model");
+        return openAiError(404, "model_not_found", "Triage can't run that model. Use an id from GET /api/v1/models.", "model");
       }
       if (err.status === 400 || err.status === 413 || err.status === 422) {
         return openAiError(400, "provider_rejected_request", "The model refused this request. Check the model id, and that the model supports your settings and the length of your messages.");
@@ -260,15 +264,15 @@ async function handle(req: Request, key: ApiKeyRecord): Promise<NextResponse> {
   }
   const byokKey = req.headers.get("x-openrouter-key")?.trim() || undefined;
   if (byokKey && !/^sk-or-[\x21-\x7e]{4,512}$/.test(byokKey)) {
-    return openAiError(400, "invalid_openrouter_key", "X-OpenRouter-Key must be an OpenRouter key. They start with sk-or-.");
+    return openAiError(400, "invalid_openrouter_key", "Your own upstream model provider key isn't valid. It must start with sk-or-.");
   }
   const inputChars = strings.reduce((sum, s) => sum + s.length, 0);
   if (!byokKey) {
     if (inputChars > HOSTED_INPUT_MAX) {
-      return openAiError(400, "context_length_exceeded", `Keep the messages to ${HOSTED_INPUT_MAX.toLocaleString("en-US")} characters, or send your own OpenRouter key in the X-OpenRouter-Key header.`, "messages");
+      return openAiError(400, "context_length_exceeded", `Keep the messages to ${HOSTED_INPUT_MAX.toLocaleString("en-US")} characters, or use your own upstream model provider key (see the docs).`, "messages");
     }
     if (!process.env.OPENROUTER_API_KEY?.trim()) {
-      return openAiError(503, "live_unavailable", "Live AI isn't switched on for this server. Send your own OpenRouter key in the X-OpenRouter-Key header.");
+      return openAiError(503, "live_unavailable", "Live AI isn't switched on for this server. Use your own upstream model provider key (see the docs).");
     }
   }
 
@@ -283,7 +287,7 @@ async function handle(req: Request, key: ApiKeyRecord): Promise<NextResponse> {
   const freeOnly = key.spendCapUsd === 0 && !byokKey;
   const route = await planRoute(model, needs, POLICIES[policy as PolicyHeaderValue], key, freeOnly);
   if (!route.targets.length) {
-    return openAiError(402, "free_key_only", "This is a free key, so it only runs free models. Create a paid key on the Router page, or send your own OpenRouter key in the X-OpenRouter-Key header.", "model");
+    return openAiError(402, "free_key_only", "This is a free key, so it only runs free models. Create a paid key on the Router page, or use your own upstream model provider key (see the docs).", "model");
   }
 
   const save = (status: "success" | "error", result?: GatewayResult) => {
@@ -325,6 +329,7 @@ async function handle(req: Request, key: ApiKeyRecord): Promise<NextResponse> {
 
   const headers = {
     ...CORS_HEADERS,
+    "x-triage-model": result.routedModel,
     "x-triage-routed-model": result.routedModel,
     "x-triage-tier": route.tier,
     "x-triage-savings-percent": String(result.savingsPct),
