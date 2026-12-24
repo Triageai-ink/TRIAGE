@@ -1,8 +1,8 @@
 /**
  * Smart Router simulation.
  *
- * SIMULATED: runs on sample data. Serves POST /api/v1/router/simulate, and
- * runs in the browser as the playground's fallback if the API is unreachable.
+ * SIMULATED: runs on sample data. Serves POST /api/v1/router/simulate and the
+ * gateway's fallbacks. Server only: don't import it into a component.
  */
 import type {
   ComplexityTierId,
@@ -287,22 +287,4 @@ export function simulateRoute(req: RouterSimulateRequest, meta: DecisionMeta): R
 export function newRequestId(): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `rt_${Date.now().toString(36)}${rand}`;
-}
-
-/* ------------------------------------------------------------------ */
-/* Formatting                                                          */
-/* ------------------------------------------------------------------ */
-
-/** Small USD amounts with enough precision to compare (e.g. $0.00052). */
-export function formatUsd(v: number): string {
-  if (v === 0) return "$0.00";
-  if (v < 0.001) return `$${v.toFixed(6)}`;
-  if (v < 1) return `$${v.toFixed(4)}`;
-  return `$${v.toFixed(2)}`;
-}
-
-/** The same cost, at a scale that's easier to read. */
-export function formatPer1k(v: number): string {
-  const k = v * 1000;
-  return `$${k < 10 ? k.toFixed(2) : k.toFixed(0)} / 1K requests`;
 }

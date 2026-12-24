@@ -52,6 +52,14 @@ export function paymentQuote(creditUsd: number): PaymentQuote {
 /** The exact amount: at least two decimals, and up to USDC's six when they matter. */
 export const formatDollars = (usd: number) => `$${usd.toFixed(6).replace(/0{1,4}$/, "")}`;
 
+/** Small USD amounts with enough precision to compare (e.g. $0.00052). */
+export function formatUsd(v: number): string {
+  if (v === 0) return "$0.00";
+  if (v < 0.001) return `$${v.toFixed(6)}`;
+  if (v < 1) return `$${v.toFixed(4)}`;
+  return `$${v.toFixed(2)}`;
+}
+
 export type ModelPrice = Pick<RankedModel, "pricePerMillion" | "pricePerRequest">;
 
 /** What one model adds to a key's price in USD, or null when its price varies or isn't known. */

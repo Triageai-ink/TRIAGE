@@ -1,13 +1,10 @@
 /**
- * x402 Agent Pay: SIMULATED handshake data.
+ * x402 test quotes for GET /api/v1/x402/test-quote. Server only.
  *
- * Builds the three-step x402 flow (402 → signed retry → settled 200) on Base
- * for the Integrations Hub. Nothing is signed or settled on-chain: signatures,
- * nonces and transaction hashes are random sandbox values. The Integrations
- * page takes its quote id and expiry from /api/v1/x402/test-quote.
+ * SIMULATED: nothing is signed or settled on-chain.
  */
 import type { X402Quote } from "@/types/triage";
-import { API_BASE_URL, ROUTER_MODEL, SANDBOX_AGENT_WALLET } from "@/lib/integrations";
+import { API_BASE_URL, ROUTER_MODEL } from "@/lib/integrations";
 import { PHASE2_TOKEN_ENABLED } from "@/lib/features";
 import { USDC_ADDRESS, treasuryWallet } from "@/lib/payments";
 import { TRIAGE_DISCOUNT_PCT } from "@/lib/router-sim";
@@ -15,7 +12,6 @@ import { TRIAGE_DISCOUNT_PCT } from "@/lib/router-sim";
 export const X402_VERSION = 2;
 /** Base mainnet as a CAIP-2 chain id. */
 export const BASE_NETWORK = "eip155:8453";
-export const BASE_CHAIN_ID = 8453;
 
 /** Sandbox price of one routed request, in USD. */
 export const PRICE_PER_REQUEST_USD = 0.01;
@@ -81,10 +77,6 @@ function microUsd(asset: AssetInfo): bigint {
   return (base * BigInt(100 - asset.discountPct)) / BigInt(100);
 }
 
-export function usdToPay(asset: PayAsset): number {
-  return Number(microUsd(ASSETS[asset])) / 1_000_000;
-}
-
 /** Amount in the asset's smallest unit, as x402 expects it. */
 export function atomicAmount(asset: PayAsset): string {
   const a = ASSETS[asset];
@@ -94,26 +86,14 @@ export function atomicAmount(asset: PayAsset): string {
   return ((microUsd(a) * scale) / priceMicro).toString();
 }
 
-/** "0.175" from "175000000000000000" with 18 decimals. */
-export function formatUnits(atomic: string, decimals: number): string {
-  const v = BigInt(atomic);
-  const scale = BigInt(10) ** BigInt(decimals);
-  const whole = v / scale;
-  const frac = (v % scale).toString().padStart(decimals, "0").replace(/0+$/, "");
-  return frac ? `${whole}.${frac}` : whole.toString();
-}
-
 /* ------------------------------------------------------------------ */
-/* Session: the random parts of one handshake                          */
+/* Session                                                             */
 /* ------------------------------------------------------------------ */
 
 export interface X402Session {
   quoteId: string;
   /** Unix seconds when the quote was issued. */
   issuedAt: number;
-  payer: string;
-  nonce: string;
-  txHash: string;
 }
 
 function randomHex(bytes: number): string {
@@ -126,30 +106,7 @@ export function newSession(): X402Session {
   return {
     quoteId: `q_${randomHex(6).slice(2)}`,
     issuedAt: Math.floor(Date.now() / 1000),
-    payer: SANDBOX_AGENT_WALLET,
-    nonce: randomHex(32),
-    txHash: randomHex(32),
   };
-}
-
-/** Deterministic stand-in for an ECDSA signature: 65 bytes derived from the input. */
-function fakeSignature(input: string): string {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let i = 0; i < input.length; i++) {
-    const c = input.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 2654435761);
-    h2 = Math.imul(h2 ^ c, 1597334677);
-  }
-  let x = (h1 ^ h2) >>> 0 || 1;
-  let out = "0x";
-  for (let i = 0; i < 64; i++) {
-    x ^= x << 13;
-    x ^= x >>> 17;
-    x ^= x << 5;
-    out += ((x >>> 0) & 0xff).toString(16).padStart(2, "0");
-  }
-  return out + "1b"; // v = 27
 }
 
 /* ------------------------------------------------------------------ */
@@ -192,7 +149,7 @@ function resource(q: X402Quote) {
   return { url: q.resource, description: q.description, mimeType: "application/json" };
 }
 
-/** Step 1: decoded PAYMENT-REQUIRED header. The server offers every enabled asset. */
+/** The decoded PAYMENT-REQUIRED header. The server offers every enabled asset. */
 export function paymentRequired(s: X402Session) {
   const quotes = PAY_ASSETS.map((k) => buildQuote(k, s));
   return {
@@ -203,86 +160,10 @@ export function paymentRequired(s: X402Session) {
   };
 }
 
-export function authorization(q: X402Quote, s: X402Session) {
-  return {
-    from: s.payer,
-    to: q.payTo,
-    value: q.maxAmountRequired,
-    validAfter: String(s.issuedAt - 600),
-    validBefore: String(s.issuedAt + q.maxTimeoutSeconds),
-    nonce: s.nonce,
-  };
-}
-
-/** Step 2: the EIP-712 message the agent signs (EIP-3009 TransferWithAuthorization). */
-export function typedData(q: X402Quote, s: X402Session) {
-  const a = Object.values(ASSETS).find((x) => x.address === q.asset)!;
-  return {
-    domain: { name: a.eip712.name, version: a.eip712.version, chainId: BASE_CHAIN_ID, verifyingContract: q.asset },
-    primaryType: "TransferWithAuthorization",
-    message: authorization(q, s),
-  };
-}
-
-/** Step 2: decoded PAYMENT-SIGNATURE header. */
-export function paymentPayload(q: X402Quote, s: X402Session) {
-  const auth = authorization(q, s);
-  return {
-    x402Version: X402_VERSION,
-    resource: resource(q),
-    accepted: requirement(q),
-    payload: { signature: fakeSignature(JSON.stringify(auth) + q.asset), authorization: auth },
-  };
-}
-
-/** Step 3: what the facilitator returns from /verify and /settle. */
-export function facilitatorResults(s: X402Session) {
-  return {
-    verify: { isValid: true, payer: s.payer },
-    settle: { success: true, transaction: s.txHash, network: BASE_NETWORK, payer: s.payer },
-  };
-}
-
-/** Step 3: decoded PAYMENT-RESPONSE header. */
-export function paymentResponse(s: X402Session) {
-  return facilitatorResults(s).settle;
-}
-
-/** Step 3: the 200 OK body, an OpenAI-compatible chat completion. */
-export function completionBody(s: X402Session) {
-  return {
-    id: `chatcmpl-${s.quoteId.slice(2)}`,
-    object: "chat.completion",
-    created: s.issuedAt + 2,
-    model: ROUTER_MODEL,
-    choices: [
-      {
-        index: 0,
-        message: {
-          role: "assistant",
-          content: "High risk: don't approve. The contract forces an unlimited allowance and blocks sells (honeypot).",
-        },
-        finish_reason: "stop",
-      },
-    ],
-    usage: { prompt_tokens: 486, completion_tokens: 31, total_tokens: 517 },
-  };
-}
-
-export const REQUEST_BODY = {
-  model: ROUTER_MODEL,
-  messages: [{ role: "user", content: "Is it safe to approve this token for the presale?" }],
-};
-
 /** Base64 of the JSON, as x402 sends it in headers. */
 export function encodeHeader(value: unknown): string {
   const bytes = new TextEncoder().encode(JSON.stringify(value));
   let bin = "";
   bytes.forEach((b) => (bin += String.fromCharCode(b)));
   return btoa(bin);
-}
-
-export function decodeHeader(b64: string): unknown {
-  const bin = atob(b64);
-  return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
 }

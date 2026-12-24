@@ -11,6 +11,17 @@ const PLACEHOLDERS: [string, RegExp][] = [
   ["the old sample recipient", /7f3a9c21/i],
 ];
 
+/** Phase 2 and demo code that must never reach a browser. */
+const LEFTOVERS = /simulated|sandbox|not deployed|deployed yet|TRIAGE_(TOKEN|MCP)_|x402|MCP Server|demo wallet|\$TRIAGE(?!_API_KEY)/i;
+
+test("the browser code and pages have no Phase 2 or demo leftovers", () => {
+  const read = (dir: string, ext: RegExp) =>
+    readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => ext.test(f)).map((f) => `${dir}/${f}`);
+  const files = [...read(".next/static", /\.(js|css)$/), ...read(".next/server/app", /\.(html|rsc)$/)];
+  expect(files.some((f) => f.endsWith("router.html"))).toBe(true);
+  for (const f of files) expect(readFileSync(f, "utf8").match(LEFTOVERS)?.[0], f).toBeUndefined();
+});
+
 test("the browser code has no placeholder hosts or wallets", () => {
   const files = readdirSync(".next/static", { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".js"));
   expect(files.length).toBeGreaterThan(5);

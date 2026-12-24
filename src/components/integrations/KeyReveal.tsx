@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { testCurl } from "@/lib/integrations";
+import CodeBlock from "./CodeBlock";
 import CopyButton from "./CopyButton";
 
 interface KeyRevealProps {
@@ -26,7 +28,9 @@ export default function KeyReveal({ secret, name, onDismiss }: KeyRevealProps) {
           <code>{secret}</code>
           <CopyButton text={secret} label="API key" />
         </div>
-        <button type="button" className="lb-btn-ghost" onClick={onDismiss}>
+        <p className="ig-reveal__try">Test it now: paste this into your terminal.</p>
+        <CodeBlock title="Terminal" code={testCurl(secret)} copyLabel="test command" className="ig-code--wrap" />
+        <button type="button" className="lb-btn-ghost ig-reveal__done" onClick={onDismiss}>
           I’ve saved it, dismiss
         </button>
       </div>

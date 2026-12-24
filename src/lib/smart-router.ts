@@ -9,6 +9,18 @@ import type { CatalogueSource } from "@/types/triage";
 export const MAX_STACK = 10;
 export const CUSTOM_PROMPT_MAX = 300;
 
+/**
+ * Free models, best first. Neighbours come from different companies, so one
+ * provider's rate limit doesn't take out several in a row. Checked against
+ * OpenRouter's list on 2026-12-23.
+ */
+export const PREFERRED_FREE = [
+  "google/gemma-4-31b-it:free",
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "z-ai/glm-5.3:free",
+  "google/gemma-4-26b-a4b-it:free",
+];
+
 export const JOBS = [
   { id: "coding", label: "Coding" },
   { id: "trading", label: "Trading & Crypto" },

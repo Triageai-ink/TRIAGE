@@ -1,7 +1,7 @@
 "use client";
 
 import { useConnection } from "wagmi";
-import { chainName, isDemoConnector, isSupportedChain } from "@/lib/wallet";
+import { chainName, isSupportedChain } from "@/lib/wallet";
 
 /** The connected wallet, in the terms the UI needs. */
 export function useWallet() {
@@ -14,7 +14,6 @@ export function useWallet() {
     chainId: connected ? c.chainId : undefined,
     chainName: chainName(c.chainId),
     supported: connected ? isSupportedChain(c.chainId) : true,
-    isDemo: connected && isDemoConnector(c.connector?.id),
     connectorName: c.connector?.name,
   };
 }

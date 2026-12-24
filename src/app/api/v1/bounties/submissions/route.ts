@@ -8,7 +8,7 @@
  * New submissions start "pending", with the category's reward as the
  * estimate. They're publicly listed, so text that looks like a wallet secret is
  * refused. SANDBOX: stored in server memory (src/server/db), seeded with the
- * same sample rows as the /token page.
+ * same sample rows every time.
  *
  * Answers 404 unless NEXT_PUBLIC_ENABLE_PHASE2_TOKEN is "true".
  */
@@ -24,7 +24,7 @@ import { findSecret, PUBLIC_SECRET_MESSAGES } from "@/server/secret-shield";
 
 const STATUSES: SubmissionStatus[] = ["pending", "under-review", "verified", "claimed", "rejected"];
 
-/** The /token form's rules, plus the submitter's wallet (the form requires one too). */
+/** The rules for a submission, plus the submitter's wallet. */
 const createSchema = submissionSchema.extend({
   submittedBy: walletAddress,
   chain: z.string().trim().min(1).max(32, "Keep the chain name under 32 characters.").optional(),

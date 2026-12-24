@@ -65,6 +65,9 @@ export default function KeyManager() {
 
   return (
     <div className="ig-stack">
+      {/* First, so a new key is in view wherever it was made from: it takes the focus */}
+      {state.revealed && <KeyReveal {...state.revealed} onDismiss={() => update(() => ({ revealed: null }))} />}
+
       <div ref={builderRef} className="ig-builder-anchor">
         <KeyBuilder
           // Starts over with that key's choices when one is opened for editing
@@ -81,8 +84,6 @@ export default function KeyManager() {
           onCancel={() => update(() => ({ editing: null }))}
         />
       </div>
-
-      {state.revealed && <KeyReveal {...state.revealed} onDismiss={() => update(() => ({ revealed: null }))} />}
 
       <KeysTable
         signedIn={!!address}

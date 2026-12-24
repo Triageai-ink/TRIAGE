@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { MouseEvent } from "react";
-import { LEADERBOARD_ENABLED, PHASE2_TOKEN_ENABLED } from "@/lib/features";
+import { LEADERBOARD_ENABLED } from "@/lib/features";
 import PhaseTeaser from "./PhaseTeaser";
 import WalletButton from "./wallet/WalletButton";
 
@@ -13,7 +13,6 @@ export const NAV_LINKS = [
   { href: "/integrations", label: "Integrations" },
   { href: "/docs", label: "Docs" },
   ...(LEADERBOARD_ENABLED ? [{ href: "/leaderboard", label: "Leaderboard" }] : []),
-  ...(PHASE2_TOKEN_ENABLED ? [{ href: "/token", label: "Token" }] : []),
 ];
 
 interface SiteNavProps {
@@ -57,7 +56,7 @@ export default function SiteNav({ onHome, solid = false }: SiteNavProps) {
             </Link>
           );
         })}
-        {!PHASE2_TOKEN_ENABLED && <PhaseTeaser />}
+        <PhaseTeaser />
       </nav>
       <div className="nav__wallet">
         <WalletButton />
