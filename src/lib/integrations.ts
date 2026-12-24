@@ -4,11 +4,11 @@
  */
 import { z } from "zod";
 import { LEADERBOARD_ENABLED } from "@/lib/features";
-import type { KeyStack } from "@/lib/smart-router";
+import { JOBS, type JobId, type KeyStack } from "@/lib/smart-router";
 
 export const API_BASE_URL = "https://triage-two-eta.vercel.app/api/v1";
-/** SANDBOX: there is no MCP server yet, so this uses the reserved .example domain. */
-export const MCP_SERVER_URL = "https://mcp.triage.example/mcp";
+/** SANDBOX: there is no MCP server yet, so configs show this in place of its address. */
+export const MCP_SERVER_URL = "TRIAGE_MCP_SERVER_URL";
 /** Router model id: lets TRIAGE pick the model per request. */
 export const ROUTER_MODEL = "triage/auto";
 /** Shown wherever a specific model is used as the example. */
@@ -139,8 +139,8 @@ export const MCP_AUTH_MODES: { id: McpAuth; label: string }[] = [
   { id: "x402", label: "x402 Wallet" },
 ];
 
-/** Public address the sandbox uses for an agent wallet. Never a private key. */
-export const SANDBOX_AGENT_WALLET = "0x2b7e4c91d05a6f38e1c9b4a7d26e0f5c83a19d47";
+/** Stands in for the agent's own public address. Never a private key. */
+export const SANDBOX_AGENT_WALLET = "YOUR_AGENT_WALLET_ADDRESS";
 
 /** Builds the MCP config object for a client and auth mode; always valid JSON. */
 export function mcpConfig(client: McpClient, auth: McpAuth): Record<string, unknown> {
@@ -234,6 +234,16 @@ export interface ListKeysResponse {
 export interface CreateKeyResponse {
   key: ApiKeyRecord;
   secret: string;
+}
+
+/** What a key is called when its maker leaves the name blank, e.g. "Coding Free Stack". Never one of `taken`. */
+export function defaultKeyName(job: JobId | null, free: boolean, taken: string[]): string {
+  const label = JOBS.find((j) => j.id === job)?.label.replace("&", "and");
+  const base = label ? `${label} ${free ? "Free Stack" : "Stack"}` : free ? "My Free Key" : "My Key";
+  const used = new Set(taken.map((n) => n.toLowerCase()));
+  let name = base;
+  for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base} ${n}`;
+  return name;
 }
 
 export const createKeySchema = z.object({

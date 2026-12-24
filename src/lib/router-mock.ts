@@ -31,15 +31,15 @@ Tip: always read decimals() from the token contract instead of assuming 18. USDC
     tier: "standard",
     title: "Decode an ERC\u201120 transfer",
     prompt:
-      "Decode this ERC-20 transfer calldata: 0xa9059cbb0000000000000000000000007f3a9c21b0e84d56a1c9e3f2b8d47a6c05e19b3d0000000000000000000000000000000000000000000000000de0b6b3a7640000",
+      "Decode this ERC-20 transfer calldata: 0xa9059cbb000000000000000000000000000000000000000000000000000000000000dead0000000000000000000000000000000000000000000000000de0b6b3a7640000",
     response: `Function: transfer(address to, uint256 amount)
 Selector: 0xa9059cbb
 
-• to: 0x7f3a9c21…05e19b3d
+• to: 0x00000000…0000dead (the well-known burn address)
 • amount: 0x0de0b6b3a7640000 = 1,000,000,000,000,000,000 base units
   = 1.0 token if the token uses 18 decimals
 
-Assessment: a standard ERC-20 transfer. It moves tokens from the signer to one recipient and grants no allowance, so it can't be used to drain other balances.
+Assessment: a standard ERC-20 transfer. It sends tokens to the burn address, so they can never be recovered. It grants no allowance, so it can't be used to drain other balances.
 
 Before signing, compare the recipient address character by character. Address-poisoning scams send you lookalike addresses that share the first and last few characters.`,
   },

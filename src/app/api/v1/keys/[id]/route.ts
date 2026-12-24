@@ -8,28 +8,32 @@
  *   DELETE → revokes it and returns the updated key. The gateway refuses it
  *            from then on. Revoking twice is harmless.
  *
- * Needs a signed-in wallet (401 wallet_required otherwise); other wallets'
- * keys answer 404.
+ * Works on the signed-in wallet's keys and on the free keys made in this
+ * browser without one. Anyone else's answer 404, and a request with neither a
+ * wallet nor this browser's cookie answers 401 wallet_required.
  */
 import { NextResponse } from "next/server";
 import type { ApiKeyRecord } from "@/lib/integrations";
 import { z } from "zod";
 import { apiError, parseJsonBody, storageError } from "@/lib/api";
 import { stackShape } from "@/lib/smart-router";
-import { requireWallet } from "@/server/auth";
+import { keyOwners, walletRequired } from "@/server/auth";
 import { db } from "@/server/db";
 import { resolveStack } from "@/server/key-stack";
 import { getCatalogue, isFreeModel } from "@/server/models";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-async function respond(req: Request, { params }: Ctx, run: (wallet: string, id: string) => Promise<ApiKeyRecord | null>) {
-  const owner = requireWallet(req);
-  if ("response" in owner) return owner.response;
+async function respond(req: Request, { params }: Ctx, run: (owner: string, id: string) => Promise<ApiKeyRecord | null>) {
+  const owners = keyOwners(req);
+  if (!owners.length) return walletRequired();
   try {
-    const key = await run(owner.wallet, (await params).id);
-    if (!key) return apiError(404, "not_found", "No key with that id.");
-    return NextResponse.json(key, { headers: { "Cache-Control": "no-store" } });
+    const { id } = await params;
+    for (const owner of owners) {
+      const key = await run(owner, id);
+      if (key) return NextResponse.json(key, { headers: { "Cache-Control": "no-store" } });
+    }
+    return apiError(404, "not_found", "No key with that id.");
   } catch (err) {
     return storageError(err);
   }
@@ -40,15 +44,17 @@ export const GET = (req: Request, ctx: Ctx) => respond(req, ctx, (owner, id) => 
 const patchSchema = z.strictObject(stackShape).refine((b) => Object.values(b).some((v) => v !== undefined), "Send at least one field to change.");
 
 export async function PATCH(req: Request, { params }: Ctx) {
-  const owner = requireWallet(req);
-  if ("response" in owner) return owner.response;
+  const owners = keyOwners(req);
+  if (!owners.length) return walletRequired();
   const parsed = await parseJsonBody(req, patchSchema);
   if ("response" in parsed) return parsed.response;
 
   const notFound = () => apiError(404, "not_found", "No key with that id.");
   try {
     const { id } = await params;
-    const current = await db.apiKeys.get(owner.wallet, id);
+    let owner = "";
+    let current: ApiKeyRecord | null = null;
+    for (owner of owners) if ((current = await db.apiKeys.get(owner, id))) break;
     if (!current) return notFound();
     if (current.revoked) return apiError(409, "key_revoked", "This key was revoked, so it can't be changed.");
     const resolved = await resolveStack(parsed.data, current);
@@ -60,7 +66,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
       const paid = selectedModels.filter((m) => !isFreeModel(catalogue, m));
       if (paid.length) return apiError(402, "free_key_only", `This is a free key, so it only takes free models. These cost money: ${paid.join(", ")}. Create a paid key to use them.`);
     }
-    const key = await db.apiKeys.updateStack(owner.wallet, id, resolved.stack);
+    const key = await db.apiKeys.updateStack(owner, id, resolved.stack);
     return key ? NextResponse.json(key, { headers: { "Cache-Control": "no-store" } }) : notFound();
   } catch (err) {
     return storageError(err);

@@ -98,15 +98,15 @@ export function fetchTestQuote(asset: PayAsset): Promise<X402TestQuoteResponse> 
 }
 
 /* ------------------------------------------------------------------ */
-/* API keys: always the signed-in wallet's own                         */
+/* API keys: the signed-in wallet's, and this browser's free ones      */
 /* ------------------------------------------------------------------ */
 
 export function listKeys(): Promise<ListKeysResponse> {
   return request("/keys");
 }
 
-/** Paid models need `txHash`. Without it the answer is the price to pay (HTTP 402), and no key is made. */
-export function createKey(body: { name: string; txHash?: string } & Partial<KeyStack>): Promise<CreateKeyResponse | PaymentRequiredResponse> {
+/** Free models need no wallet, and a key without a name is named after its job. Paid models need `txHash`. Without it the answer is the price to pay (HTTP 402), and no key is made. */
+export function createKey(body: { name?: string; txHash?: string } & Partial<KeyStack>): Promise<CreateKeyResponse | PaymentRequiredResponse> {
   return request("/keys", json("POST", body), [402]);
 }
 

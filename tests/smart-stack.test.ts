@@ -107,7 +107,7 @@ describe("POST /router/recommend", () => {
   it("needs no wallet, scans the whole list and returns every field", async () => {
     const sent = openRouter();
     const r = await rank({ job: "coding" });
-    expect(r).toMatchObject({ job: "coding", filters: [], source: "openrouter", scannedCount: CATALOGUE.length, matchCount: r.rankedModels.length });
+    expect(r).toMatchObject({ job: "coding", filters: [], source: "triage-router", scannedCount: CATALOGUE.length, matchCount: r.rankedModels.length });
     expect(r.rankedModels.map((m) => m.rank)).toEqual(r.rankedModels.map((_, i) => i + 1));
     expect(r.rankedModels.find((m) => m.id === "lab-a/genius")).toEqual({
       rank: expect.any(Number),

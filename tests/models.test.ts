@@ -20,7 +20,7 @@ describe("GET /api/v1/models", () => {
   it("lists 200+ live models with provider, pricing, context and tier", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(openRouterList)));
     const body = await list();
-    expect(body).toMatchObject({ source: "openrouter", stale: false, total: 246, count: 246 });
+    expect(body).toMatchObject({ source: "triage-router", stale: false, total: 245, count: 245 });
     expect(body.models[0]).toEqual({
       id: "openai/model-0",
       name: "Model 0",
@@ -29,8 +29,13 @@ describe("GET /api/v1/models", () => {
       pricing: { inputPer1M: 1, outputPer1M: 3, blendedPer1M: 2 },
       contextLength: 128000,
       tier: "reasoning",
+      triage_tier: "solid",
+      free_tier: false,
+      job_tags: ["coding", "trading", "writing"],
     });
-    expect(body.models.find((m) => m.id === "openrouter/auto")?.pricing.inputPer1M).toBeNull();
+    expect(body.models.find((m) => m.id === "acme/big:free")).toMatchObject({ free_tier: true, job_tags: ["writing"] });
+    expect(body.models.find((m) => m.id === "acme/guard:free")).toMatchObject({ free_tier: true, job_tags: [] });
+    expect(JSON.stringify(body)).not.toMatch(/openrouter/i);
     expect(body.models.find((m) => m.id === "cohere/command-r")).toMatchObject({ provider: "Cohere", pricing: { inputPer1M: 0 } });
   });
 
@@ -76,7 +81,7 @@ describe("GET /api/v1/models", () => {
     await list();
     vi.setSystemTime(Date.now() + 2 * 3_600_000);
     vi.stubGlobal("fetch", vi.fn(async () => json({}, 503)));
-    expect(await list()).toMatchObject({ source: "openrouter", stale: true, total: 246 });
+    expect(await list()).toMatchObject({ source: "triage-router", stale: true, total: 245 });
   });
 
   it("tags speed tiers sensibly", () => {

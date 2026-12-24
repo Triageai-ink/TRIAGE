@@ -96,7 +96,7 @@ describe("the checkout summary", () => {
     expect(label({ paid: true })).toBe("Create Paid Key");
     expect(label({ canPay: false })).toBe("Paid Keys Not Available Yet");
     expect(label({ totalUsd: 0, canPay: false })).toBe("Create Free Unified Key");
-    expect(label({ totalUsd: 0, signedIn: false })).toBe("Connect Wallet & Create Key");
+    expect(label({ totalUsd: 0, signedIn: false })).toBe("Create Free Unified Key");
     expect(label({ totalUsd: null })).toBe("Create Unified Key");
   });
 });

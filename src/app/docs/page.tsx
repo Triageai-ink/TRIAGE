@@ -160,7 +160,7 @@ export default function DocsPage() {
               head={["Model", "What runs"]}
               rows={[
                 [<C key="a">{ROUTER_MODEL}</C>, "The job, priorities or stack saved with your key. This is the default."],
-                [<C key="b">{EXAMPLE_MODEL}</C>, <>Exactly that model. Every id is listed at <C>GET /api/v1/models</C>.</>],
+                [<C key="b">{EXAMPLE_MODEL}</C>, <>Exactly that model. Every id is listed at <C>GET /api/v1/models</C>, with its <C>triage_tier</C>, <C>free_tier</C> and <C>job_tags</C>.</>],
               ]}
             />
             <h3>Request headers</h3>
@@ -216,6 +216,7 @@ export default function DocsPage() {
             <ul>
               <li>Only a SHA-256 hash of each API key is stored. The full key is shown once, when you create it.</li>
               <li>Keys live in a private Supabase database, and each belongs to the wallet that made it. Only that wallet can list, edit or revoke it.</li>
+              <li>Free keys need no wallet. One made without a wallet belongs to your browser, through a cookie that page scripts can’t read, and only that browser can manage it.</li>
               <li>Signing in uses a free message signature. It costs no gas and can’t move funds.</li>
             </ul>
             <h3>Your prompts</h3>
@@ -235,7 +236,7 @@ export default function DocsPage() {
           <Section index={3}>
             <ul>
               <li>
-                <strong>Free models:</strong> $0. If every model on your key is free, there is nothing to pay.
+                <strong>Free models:</strong> $0. If every model on your key is free, there is nothing to pay and no wallet to connect.
               </li>
               <li>
                 <strong>Paid models:</strong> pay once for each key, in USDC on Base, when you create it. The price is the
@@ -322,7 +323,8 @@ export default function DocsPage() {
                 <strong>What we don’t store:</strong> prompts, answers, your own provider keys, seed phrases or private keys.
               </li>
               <li>
-                <strong>Cookies and browser storage:</strong> one sign-in cookie that lasts seven days, and small notes in your browser
+                <strong>Cookies and browser storage:</strong> one sign-in cookie that lasts seven days, a cookie that lasts up to 400
+                days if you make a free key without a wallet, and small notes in your browser
                 such as a payment in progress. No advertising trackers.
               </li>
               <li>

@@ -3,7 +3,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { X402Quote } from "@/types/triage";
 import {
-  FACILITATOR_URL,
   REQUEST_BODY,
   completionBody,
   encodeHeader,
@@ -107,7 +106,7 @@ export default function HandshakeTrace({ session, quote, expired, onNewQuote }: 
       blocks: [
         {
           title: "Facilitator",
-          code: `POST ${FACILITATOR_URL}/verify  →  ${JSON.stringify(facilitator.verify)}\nPOST ${FACILITATOR_URL}/settle  →  ${JSON.stringify(facilitator.settle)}`,
+          code: `POST /verify  →  ${JSON.stringify(facilitator.verify)}\nPOST /settle  →  ${JSON.stringify(facilitator.settle)}`,
           wrap: true,
         },
         {

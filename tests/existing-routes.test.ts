@@ -62,7 +62,7 @@ describe("existing routes", () => {
   it("/keys: create, list, isolate, limit and revoke", async () => {
     const mine = signedIn(wallet("test_1"));
     const other = signedIn(wallet("test_2"));
-    expect((await listKeys(get())).status).toBe(401);
+    expect((await (await listKeys(get())).json()).keys).toEqual([]);
     const { activeCount } = await (await listKeys(get("", mine))).json();
     const made = [];
     for (let i = activeCount; i < 5; i++) {

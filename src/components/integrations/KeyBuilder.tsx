@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useConnection } from "wagmi";
-import { MAX_ACTIVE_KEYS, createKeySchema, type ApiKeyRecord, type CreateKeyResponse } from "@/lib/integrations";
+import { defaultKeyName, type ApiKeyRecord, type CreateKeyResponse } from "@/lib/integrations";
 import { PAYMENT_DEAD, TREASURY_MISSING_NOTICE, formatDollars, paymentQuote, stackSubtotal, treasuryWallet, type PaymentRequiredResponse } from "@/lib/payments";
 import {
   CUSTOM_PROMPT_MAX,
@@ -63,7 +63,6 @@ export function createLabel(p: { signedIn: boolean; totalUsd: number | null; can
     const amount = formatDollars(p.totalUsd);
     return p.signedIn ? `Pay ${amount} USDC & Create Key` : `Connect Wallet & Pay ${amount} USDC`;
   }
-  if (!p.signedIn) return "Connect Wallet & Create Key";
   if (p.totalUsd) return "Create Paid Key";
   return p.totalUsd === 0 ? "Create Free Unified Key" : "Create Unified Key";
 }
@@ -78,9 +77,11 @@ const STAGE_LABELS: Record<Stage, string> = {
 };
 
 interface KeyBuilderProps {
-  /** The signed-in wallet, or null. */
+  /** The signed-in wallet, or null. Only paid keys need one. */
   owner: string | null;
-  /** That wallet's keys, to catch a full list or a repeated name before it pays. */
+  /** True until it is known whether a wallet is signed in. */
+  sessionLoading: boolean;
+  /** The user's keys, to suggest a name that isn't taken. */
   keys: ApiKeyRecord[];
   /** The saved key being changed, or null to create one. */
   editing: ApiKeyRecord | null;
@@ -89,7 +90,7 @@ interface KeyBuilderProps {
   onCancel: () => void;
 }
 
-export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated, onCancel }: KeyBuilderProps) {
+export default function KeyBuilder({ owner, sessionLoading, keys, editing, onCreated, onUpdated, onCancel }: KeyBuilderProps) {
   const id = useId();
   const { openWallet } = useWalletDialog();
   const { connected, isDemo } = useWallet();
@@ -156,9 +157,16 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
   /** The models this key is priced on: it changes with every pick, job and priority. */
   const priced = mode === "auto" ? smartPicks : selected;
   const choices = JSON.stringify([mode, job, description, filters, priced]);
-  const subtotal = quoted?.choices === choices ? quoted.creditUsd : stackSubtotal(priced, known);
+  /** Whether what is saved, or its price, depends on Smart Router's picks. */
+  const usesPicks = mode === "preselected" ? !chosen : !editing;
+  /** The picks on screen are for the previous job or priorities, so they have no say in the price. */
+  const outdated = usesPicks && (ranked.busy || !!ranked.error);
+  const subtotal = outdated ? null : quoted?.choices === choices ? quoted.creditUsd : stackSubtotal(priced, known);
   const totalUsd = subtotal === null ? null : paymentQuote(subtotal).totalUsd;
   const due = !editing && !!totalUsd;
+  /** Moments when a click couldn't do what the button says. */
+  const waiting = sessionLoading || (usesPicks && ranked.busy);
+  const suggestedName = defaultKeyName(job, !totalUsd, keys.filter((k) => !k.revoked).map((k) => k.name));
   /** Sent, but its key hasn't been made: the next paid key uses it instead of paying again. */
   const paid = payments[0];
   const clearFormError = () => setErrors((e) => (e.form ? { ...e, form: undefined } : e));
@@ -213,27 +221,21 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (saving) return;
-    if (!owner) {
+    if (saving || waiting) return;
+    if (due && !owner) {
       openWallet();
       return;
     }
+    // The server checks the name and the number of keys, before any payment is asked for.
     const next: FieldErrors = {};
-    const parsed = createKeySchema.shape.name.safeParse(name);
-    if (!editing && !parsed.success) next.name = parsed.error.issues[0].message;
-    /** Whether what is saved, or its price, depends on the ranking now on screen. */
-    const usesPicks = mode === "preselected" ? !chosen : !editing;
     if (mode === "preselected" && !selected.length) next.form = EMPTY_STACK_MESSAGE;
     // Saving now would keep the picks for the previous job or filters.
-    else if (usesPicks && (ranked.busy || ranked.error)) next.form = "The model list is still loading. Try again in a moment.";
+    else if (outdated) next.form = "The model list couldn’t be loaded, so there is nothing to save yet. Try loading it again above.";
     else if (usesPicks && !smartPicks.length) next.form = "No model fits all of that. Try removing a priority.";
     else if (due && !treasury) next.form = TREASURY_MISSING_NOTICE;
     else if (due && paid && paid.totalUsd < totalUsd!) {
       next.form = `You already sent ${formatDollars(paid.totalUsd)}, and this stack costs ${formatDollars(totalUsd!)}. Remove a model or pick cheaper ones to use that payment.`;
     }
-    const active = keys.filter((k) => !k.revoked);
-    if (!editing && active.length >= MAX_ACTIVE_KEYS) next.form ??= `You can have up to ${MAX_ACTIVE_KEYS} active keys. Revoke one to create another.`;
-    if (!editing && active.some((k) => k.name.toLowerCase() === name.trim().toLowerCase())) next.name ??= "You already have an active key with this name.";
     setErrors(next);
     if (Object.keys(next).length) return;
 
@@ -251,17 +253,20 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
         onUpdated(await updateKeyStack(editing.id, stack));
         return;
       }
-      const body = { name: parsed.data!, ...stack };
+      // Left blank, the server names it: it always knows which names are taken.
+      const body = { ...(name.trim() ? { name: name.trim() } : {}), ...stack };
       const done = (made: CreateKeyResponse) => {
         onCreated(made.key, made.secret);
         setName("");
       };
+      // Without a wallet the server only ever makes free keys, so nothing below here runs.
       payment = due ? paid : undefined;
       if (!payment) {
         // Free keys are made right here. For paid ones the server first checks everything and names the price.
         setStage(due ? "check" : "create");
         const answer: CreateKeyResponse | PaymentRequiredResponse = await createKey(body);
         if ("key" in answer) return done(answer);
+        if (!owner) return openWallet();
         if (answer.quote.totalUsd !== totalUsd) {
           setQuoted({ choices, creditUsd: answer.quote.creditUsd });
           setErrors({ form: `Model prices just changed. The total is now ${formatDollars(answer.quote.totalUsd)}. Nothing was charged: check it, then try again.` });
@@ -269,12 +274,12 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
         }
         payment = await pay(owner, answer.quote.creditUsd);
       }
-      if (!(await landed(owner, payment))) return;
+      if (!owner || !(await landed(owner, payment))) return;
       setStage("create");
       done(await createPaidKey({ ...body, txHash: payment.txHash }));
       forget(owner, payment);
     } catch (err) {
-      if (payment && err instanceof ApiClientError && PAYMENT_DEAD.includes(err.code)) forget(owner, payment);
+      if (owner && payment && err instanceof ApiClientError && PAYMENT_DEAD.includes(err.code)) forget(owner, payment);
       if (err instanceof ApiClientError) setErrors(serverErrors(err));
       else if (err instanceof CheckoutError) setErrors({ form: err.message });
       else setErrors({ form: due ? walletErrorMessage(err, payment ? "switch" : "pay") : String(err) });
@@ -305,7 +310,7 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
         <h2 id={`${id}-h`} className="rt-panel__title">
           {editing ? "Edit models" : "Build your unified key"}
         </h2>
-        {!editing && <span className="rt-panel__hint">Free to explore, no wallet needed</span>}
+        {!editing && <span className="rt-panel__hint">Free models need no wallet</span>}
       </div>
       {editing && (
         <p className="ig-build__editing" role="status">
@@ -451,7 +456,7 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
       <form className="ig-form ig-build__bar" onSubmit={onSubmit} noValidate>
         {editing ? (
           <div className="ig-build__actions">
-            <button type="submit" className="btn-enter" disabled={saving}>
+            <button type="submit" className="btn-enter" disabled={saving || waiting}>
               {saving ? "Saving…" : "Save changes"}
             </button>
             <button type="button" className="lb-btn-ghost" onClick={onCancel}>
@@ -469,7 +474,7 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
                 className="ig-input"
                 value={name}
                 maxLength={60}
-                placeholder="e.g. Trading bot"
+                placeholder={suggestedName}
                 autoComplete="off"
                 aria-invalid={!!errors.name}
                 aria-describedby={errors.name ? `${id}-name-err` : undefined}
@@ -491,16 +496,19 @@ export default function KeyBuilder({ owner, keys, editing, onCreated, onUpdated,
                 onUseFree={useFreeModels}
               />
             )}
-            <button type="submit" className="btn-enter ig-create" disabled={saving || (due && !treasury)}>
-              {saving ? STAGE_LABELS[stage] : createLabel({ signedIn, totalUsd, canPay: !!treasury, paid: !!paid })}
+            <button type="submit" className="btn-enter ig-create" disabled={saving || waiting || (due && !treasury)}>
+              {saving ? STAGE_LABELS[stage] : waiting ? "Checking price…" : createLabel({ signedIn, totalUsd, canPay: !!treasury, paid: !!paid })}
             </button>
           </>
         )}
         {fieldError("form")}
-        {!signedIn && (
+        {!signedIn && due && (
           <p className="ig-build__hint">
-            You’ll {connected && !isDemo ? "verify" : "connect"} your wallet to save the key. Signing in is free: no gas and no transaction.
+            You’ll {connected && !isDemo ? "verify" : "connect"} your wallet to pay for the key. Signing in is free: no gas and no transaction.
           </p>
+        )}
+        {!signedIn && !editing && totalUsd === 0 && (
+          <p className="ig-build__hint">No wallet needed. Your free key is saved to this browser, so manage it from here.</p>
         )}
       </form>
     </section>

@@ -6,7 +6,7 @@
  * to run a key's saved stack. Quality comes from the benchmark results
  * OpenRouter publishes; models without any get a cautious estimate.
  */
-import type { CatalogueModel, ComplexityTierId } from "@/types/triage";
+import type { CatalogueModel, ComplexityTierId, ListedModel, TriageTier } from "@/types/triage";
 import {
   formatContext,
   formatModelPrice,
@@ -161,9 +161,12 @@ function fitFor(c: Candidate, { jobs, words }: Wish): number {
   return clamp(fit + Math.min(0.3, bonus));
 }
 
+const isFree = ({ model, traits }: Candidate) => model.pricing.blendedPer1M === 0 && !traits.perRequest;
+
 /** Filters that are plain facts. The others only change what counts most. */
-function passes({ model, traits: t }: Candidate, filters: Set<FilterId>): boolean {
-  if (filters.has("free") && !(model.pricing.blendedPer1M === 0 && !t.perRequest)) return false;
+function passes(c: Candidate, filters: Set<FilterId>): boolean {
+  const { model, traits: t } = c;
+  if (filters.has("free") && !isFree(c)) return false;
   if (filters.has("long_context") && (model.contextLength ?? 0) < LONG_CONTEXT_TOKENS) return false;
   if (filters.has("high_quality_visuals") && !seesOrMakesVisuals(t)) return false;
   return true;
@@ -376,6 +379,27 @@ export function rankModels(catalogue: Catalogue, { job, customPrompt, filters }:
     })),
     preselectedModelIds: preselect(scored),
   };
+}
+
+/** A fit below this only helps with a job from the side, like reading images for an image job. */
+const GOOD_FIT = 0.6;
+
+/** The catalogue as GET /api/v1/models shows it, each model with its Triage routing fields. */
+export function listModels(catalogue: Catalogue, now = Date.now()): ListedModel[] {
+  const best = bestScores(catalogue);
+  const routable = new Set(candidates(catalogue, now).map((c) => c.model.id));
+  return catalogue.models
+    // The upstream's own routers aren't models.
+    .filter((m) => m.providerId !== "openrouter")
+    .map((model) => {
+      const c = { model, traits: catalogue.traits.get(model.id)! };
+      return {
+        ...model,
+        triage_tier: qualityBadge(quality(c, undefined, best, now)).toLowerCase() as TriageTier,
+        free_tier: isFree(c),
+        job_tags: routable.has(model.id) ? JOBS.map((j) => j.id).filter((job) => jobFit(c, job) >= GOOD_FIT) : [],
+      };
+    });
 }
 
 const PRESELECT_MAX = 5;

@@ -3,6 +3,7 @@
  * priority filters, ranked models, and the model stack saved with each key.
  */
 import { z } from "zod";
+import type { CatalogueSource } from "@/types/triage";
 
 /** Most models one key can combine. */
 export const MAX_STACK = 10;
@@ -79,8 +80,8 @@ export interface RecommendRequest {
 export interface RecommendResponse {
   job: JobId;
   filters: FilterId[];
-  /** "built-in" while OpenRouter's live list can't be reached. */
-  source: "openrouter" | "built-in";
+  /** "built-in" while the live list can't be reached. */
+  source: CatalogueSource;
   /** Models looked at, before any were ruled out. */
   scannedCount: number;
   matchCount: number;
