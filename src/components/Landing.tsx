@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 import { useCallback, useEffect, useRef, useState } from "react";
+import SiteFooter from "./SiteFooter";
 import SiteNav from "./SiteNav";
 import FeatureCards from "./home/FeatureCards";
 
@@ -118,6 +119,7 @@ export default function Landing() {
         <main className="content hm">
           <FeatureCards />
         </main>
+        <SiteFooter />
       </section>
     </>
   );

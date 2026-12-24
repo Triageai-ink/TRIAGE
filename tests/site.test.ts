@@ -7,11 +7,13 @@ import DocsPage from "@/app/docs/page";
 import IntegrationsPage from "@/app/integrations/page";
 import HomePage from "@/app/page";
 import RouterPage from "@/app/router/page";
+import SocialLinks from "@/components/SocialLinks";
 import WalletList from "@/components/wallet/WalletList";
 import WalletProvider from "@/components/wallet/WalletProvider";
 import { WALLET_LOGOS } from "@/components/wallet/wallet-logos";
 import { API_BASE_URL } from "@/lib/integrations";
 import { PLATFORMS, readTab } from "@/lib/platforms";
+import { SOCIAL, socialLinks } from "@/lib/social";
 import { WALLETS, walletOptions } from "@/lib/wallet-list";
 
 const nav = vi.hoisted(() => ({ path: "/", query: "" }));
@@ -109,11 +111,40 @@ describe("/integrations", () => {
 describe("/docs", () => {
   it("has every section and the fee table", () => {
     const out = text(page("/docs", DocsPage));
-    for (const t of ["How Triage Works", "480+ models", "API Reference", "POST /api/v1/chat/completions", "Security & Wallet Shield", "SHA-256", "Payments & Fees", "$8.80", "Terms of Service", "Privacy Policy", "Non-Custodial & Crypto Risk Disclaimer"]) {
+    for (const t of ["How Triage Works", "480+ models", "API Reference", "POST /api/v1/chat/completions", "Security & Wallet Shield", "SHA-256", "Payments & Fees", "$8.80", "Terms of Service", "Privacy Policy", "Non-Custodial & Crypto Risk Disclaimer", "Community & Official Links"]) {
       expect(out).toContain(t);
     }
     expect(out).toContain("Subtotal, the key’s usage allowance $8.00 Routing fee (10%) $0.80 Total due (USDC on Base) $8.80");
     expect(out).not.toMatch(/\b488\b|\$10\b|\$25\b/);
+  });
+});
+
+describe("official links", () => {
+  const X_LINK = /<a class="social__link" href="https:\/\/x\.com\/triage__1" target="_blank" rel="noopener noreferrer"[^>]*>.*?<\/a>/g;
+
+  it.each(PAGES)("%s has one footer with the logo and only the X account", (path, Page) => {
+    const footers = page(path, Page).match(/<footer.*?<\/footer>/g)!;
+    expect(footers).toHaveLength(1);
+    expect(footers[0]).toContain('alt="TRIAGE"');
+    expect(footers[0].match(/<a /g)).toHaveLength(1);
+    expect(text(footers[0].match(X_LINK)![0]).trim()).toBe("@triage__1");
+  });
+
+  it("are in the docs, in a section the sidebar links to", () => {
+    const out = page("/docs", DocsPage);
+    expect(out.match(/<nav class="dc-nav".*?<\/nav>/)![0]).toContain('href="#community"');
+    expect(out.match(/<section id="community".*?<\/section>/)![0].match(X_LINK)).toHaveLength(1);
+  });
+
+  it("show Telegram and GitHub only once they are set", () => {
+    expect(socialLinks().map((l) => l.id)).toEqual(["x"]);
+    expect(socialLinks({ ...SOCIAL, telegram: "", github: undefined }).map((l) => l.id)).toEqual(["x"]);
+    const links = socialLinks({ ...SOCIAL, telegram: "https://t.me/example", github: "https://github.com/example" });
+    const out = html(createElement(SocialLinks, { links }));
+    expect(out.match(/<svg/g)).toHaveLength(3);
+    expect(text(out).trim()).toBe("@triage__1 Telegram GitHub");
+    expect(out).toContain('href="https://t.me/example"');
+    expect(out).toContain('href="https://github.com/example"');
   });
 });
 

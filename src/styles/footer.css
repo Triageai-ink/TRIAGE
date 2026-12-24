@@ -1,0 +1,43 @@
+/* ===== Site footer and official links =====
+   Built on the globals.css tokens. Side gutters match .nav and .content in pages.css. */
+
+.footer {
+  --gutter: 16px;
+  padding: 0 max(var(--gutter), env(safe-area-inset-right)) env(safe-area-inset-bottom) max(var(--gutter), env(safe-area-inset-left));
+  border-top: 1px solid rgba(200, 170, 255, .08);
+  background: rgba(0, 0, 0, .55);
+}
+@media (min-width: 640px) {
+  .footer { --gutter: clamp(24px, 4vw, 56px); }
+}
+.footer__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 24px;
+  min-height: 72px;
+  padding: 12px 0;
+}
+.footer__brand { display: flex; align-items: center; gap: 10px; }
+.footer__mark { width: 30px; }
+.footer__wordmark { width: 84px; }
+
+/* Leaves room for the footer, so short pages still fit one screen: 80px nav + 73px footer */
+.content:has(+ .footer) { min-height: calc(100% - 153px); }
+
+.social { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.social__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: none;
+  transition: color .2s;
+}
+.social__link:hover, .social__link:focus-visible { color: var(--text); }
+.social__link:focus-visible { border-radius: 6px; outline: 2px solid var(--violet-bright); outline-offset: 2px; }
+.dc-section .social__link { color: var(--violet-bright); }
+.dc-section .social__link:hover, .dc-section .social__link:focus-visible { color: var(--text); }

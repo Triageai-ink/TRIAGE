@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
+import SiteFooter from "./SiteFooter";
 import SiteNav from "./SiteNav";
 
 /**
  * Frame for inner pages: the landing page's main screen (same background,
- * nav and content padding), as a scrollable page.
+ * nav, content padding and footer), as a scrollable page.
  */
 export default function PageShell({
   children,
@@ -18,6 +19,7 @@ export default function PageShell({
     <div className="screen screen--main is-active" id="page-scroll" aria-label={label}>
       <SiteNav solid />
       <main className={`content page${className ? ` ${className}` : ""}`}>{children}</main>
+      <SiteFooter />
     </div>
   );
 }
