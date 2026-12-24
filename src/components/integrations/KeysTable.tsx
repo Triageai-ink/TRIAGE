@@ -7,8 +7,11 @@ import { FILTERS, JOBS } from "@/lib/smart-router";
 import { formatUsd } from "@/lib/router-sim";
 import { formatRelative, formatTimestamp } from "@/lib/leaderboard";
 import { revokeKey } from "@/lib/api-client";
+import { useWalletDialog } from "@/components/wallet/WalletProvider";
 
 interface KeysTableProps {
+  /** False while the list only holds the free keys made in this browser. */
+  signedIn: boolean;
   keys: ApiKeyRecord[];
   loaded: boolean;
   persistent: boolean;
@@ -29,8 +32,9 @@ function modeDetail(k: ApiKeyRecord): string {
   return [job, ...filters].filter(Boolean).join(" · ") || "Any job";
 }
 
-export default function KeysTable({ keys, loaded, persistent, loadError, editingId, onEdit, onRevoked }: KeysTableProps) {
+export default function KeysTable({ signedIn, keys, loaded, persistent, loadError, editingId, onEdit, onRevoked }: KeysTableProps) {
   const id = useId();
+  const { openWallet } = useWalletDialog();
   const [now, setNow] = useState(() => Date.now());
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -166,8 +170,19 @@ export default function KeysTable({ keys, loaded, persistent, loadError, editing
         </tbody>
       </table>
       <p className="ig-note">
-        {keys.filter((k) => !k.revoked).length} of {MAX_ACTIVE_KEYS} active keys. Each paid key has its own
-        allowance and stops once that is used up. This list belongs to your wallet: reconnect it anytime to see your keys here.
+        {keys.filter((k) => !k.revoked).length} of {MAX_ACTIVE_KEYS} active keys.{" "}
+        {signedIn ? (
+          "Each paid key has its own allowance and stops once that is used up. Your wallet’s keys are here whenever you reconnect it, next to any free keys made in this browser."
+        ) : (
+          <>
+            These free keys are saved to this browser. If you clear its cookies they keep working, but you can’t manage them here
+            anymore. Made a key with a wallet?{" "}
+            <button type="button" className="ig-link" onClick={openWallet}>
+              Connect it
+            </button>{" "}
+            to see your keys.
+          </>
+        )}
         {persistent ? "" : " No database is set up here, so keys are lost when the server restarts."}
       </p>
     </section>

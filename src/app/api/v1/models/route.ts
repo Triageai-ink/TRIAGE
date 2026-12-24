@@ -1,14 +1,16 @@
 /**
  * GET /api/v1/models [?search=…] [&provider=…] [&tier=fast|reasoning]
  *
- * Every model TRIAGE can run through OpenRouter, with provider, pricing,
- * context length and a speed tier. `source` says whether the list is live
- * ("openrouter") or the built-in fallback ("built-in", with sample prices).
+ * Every model TRIAGE can route to, with provider, pricing, context length and a
+ * speed tier, plus TRIAGE's own routing fields: triage_tier, free_tier and
+ * job_tags. `source` is "triage-router", or "built-in" for the fallback list
+ * with sample prices.
  */
 import { NextResponse } from "next/server";
 import type { ListModelsResponse, ModelSpeedTier } from "@/types/triage";
 import { apiError } from "@/lib/api";
-import { filterModels, getCatalogue } from "@/server/models";
+import { filterModels, getCatalogue, publicSource } from "@/server/models";
+import { listModels } from "@/server/ranker";
 
 const TIERS: ModelSpeedTier[] = ["fast", "reasoning"];
 
@@ -24,12 +26,13 @@ export async function GET(req: Request) {
   }
 
   const catalogue = await getCatalogue();
-  const models = filterModels(catalogue.models, { search, provider, tier: tier as ModelSpeedTier | undefined });
+  const listed = listModels(catalogue);
+  const models = filterModels(listed, { search, provider, tier: tier as ModelSpeedTier | undefined });
   const body: ListModelsResponse = {
-    source: catalogue.source,
+    source: publicSource(catalogue),
     fetchedAt: catalogue.fetchedAt,
     stale: catalogue.stale,
-    total: catalogue.models.length,
+    total: listed.length,
     count: models.length,
     models,
   };

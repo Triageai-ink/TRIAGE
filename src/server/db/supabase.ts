@@ -1,8 +1,9 @@
 /**
  * Supabase implementation of the API-key, usage-log and payment stores.
  *
- * Every key belongs to the wallet in its owner_wallet column (lowercase), and
- * every query made for a wallet filters on it. The column is added by
+ * Every key belongs to the wallet in its owner_wallet column (lowercase), or to
+ * a browser ("anon_…") if it was made without one, and every query made for an
+ * owner filters on it. The column is added by
  * supabase/migrations/20261223000000_api_key_owner_wallet.sql, and the ones for
  * a key's model stack by 20261223120000_api_key_model_stack.sql.
  */

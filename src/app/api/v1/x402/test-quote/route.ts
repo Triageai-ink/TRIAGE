@@ -5,8 +5,8 @@
  * Payment Required, a PAYMENT-REQUIRED header (base64 JSON, x402 v2) and a
  * JSON body with the quote for the asset asked for (USDC if none).
  *
- * SANDBOX: nothing is signed or settled. The pay-to address and the $TRIAGE
- * token address are stand-ins until launch (see src/lib/x402.ts).
+ * SANDBOX: nothing is signed or settled. Until launch, names stand in for the
+ * $TRIAGE token address and for a missing treasury (see src/lib/x402.ts).
  *
  * Answers 404 unless NEXT_PUBLIC_ENABLE_PHASE2_TOKEN is "true".
  */

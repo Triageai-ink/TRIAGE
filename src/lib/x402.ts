@@ -9,6 +9,7 @@
 import type { X402Quote } from "@/types/triage";
 import { API_BASE_URL, ROUTER_MODEL, SANDBOX_AGENT_WALLET } from "@/lib/integrations";
 import { PHASE2_TOKEN_ENABLED } from "@/lib/features";
+import { USDC_ADDRESS, treasuryWallet } from "@/lib/payments";
 import { TRIAGE_DISCOUNT_PCT } from "@/lib/router-sim";
 
 export const X402_VERSION = 2;
@@ -20,9 +21,8 @@ export const BASE_CHAIN_ID = 8453;
 export const PRICE_PER_REQUEST_USD = 0.01;
 /** SIMULATED reference price used to convert USD into $TRIAGE. */
 export const TRIAGE_REFERENCE_PRICE_USD = 0.04;
-/** Sandbox treasury that receives payments. */
-export const SANDBOX_PAY_TO = "0x8d1c4e7a2b9f06c35e8a1d47b2c09e6f3a5d8b14";
-export const FACILITATOR_URL = "https://facilitator.triage.example";
+/** Where payments go: the real treasury, or this name in its place until one is set up. */
+export const payTo = (): string => treasuryWallet() ?? "TRIAGE_TREASURY_WALLET";
 export const RESOURCE_URL = `${API_BASE_URL}/chat/completions`;
 const MAX_TIMEOUT_SECONDS = 60;
 /** How long a quote stays valid, in seconds. */
@@ -39,7 +39,7 @@ export interface AssetInfo {
   /** EIP-712 domain the token uses for EIP-3009 signatures. */
   eip712: { name: string; version: string };
   discountPct: number;
-  /** True while the token isn't deployed and the address is a stand-in. */
+  /** True while the token isn't deployed, so there is a name in place of its address. */
   placeholder: boolean;
 }
 
@@ -48,7 +48,7 @@ export const ASSETS: Record<PayAsset, AssetInfo> = {
     id: "usdc",
     label: "USDC on Base",
     symbol: "USDC",
-    address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    address: USDC_ADDRESS,
     decimals: 6,
     eip712: { name: "USD Coin", version: "2" },
     discountPct: 0,
@@ -58,7 +58,7 @@ export const ASSETS: Record<PayAsset, AssetInfo> = {
     id: "triage",
     label: "$TRIAGE",
     symbol: "TRIAGE",
-    address: "0x0000000000000000000000000000000000007a1e",
+    address: "TRIAGE_TOKEN_ADDRESS",
     decimals: 18,
     eip712: { name: "TRIAGE", version: "1" },
     discountPct: TRIAGE_DISCOUNT_PCT,
@@ -165,7 +165,7 @@ export function buildQuote(asset: PayAsset, s: X402Session): X402Quote {
     asset: a.address,
     assetSymbol: a.symbol,
     maxAmountRequired: atomicAmount(asset),
-    payTo: SANDBOX_PAY_TO,
+    payTo: payTo(),
     resource: RESOURCE_URL,
     description: "One routed chat completion via the TRIAGE Smart Router",
     modelId: ROUTER_MODEL,

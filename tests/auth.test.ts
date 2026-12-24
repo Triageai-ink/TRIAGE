@@ -164,8 +164,6 @@ describe("sessions", () => {
 describe("without a signed-in wallet", () => {
   const PROMPT = { prompt: "What are the decimals of USDC?" };
   it.each<[string, (h?: Record<string, string>) => Promise<Response>]>([
-    ["GET /keys", (h) => listKeys(get("", h))],
-    ["POST /keys", (h) => createKey(post({ name: "Bot" }, h))],
     ["GET /keys/{id}", (h) => getKey(get("", h), ctx("x"))],
     ["PATCH /keys/{id}", (h) => patchKey(post({ routingMode: "auto" }, h), ctx("x"))],
     ["DELETE /keys/{id}", (h) => revokeKey(get("", h), ctx("x"))],
@@ -184,6 +182,13 @@ describe("without a signed-in wallet", () => {
 });
 
 describe("keys per wallet", () => {
+  it("a forged session lists nothing and can't make a paid key", async () => {
+    mockProviders(() => new Response(null, { status: 500 }));
+    const forged = { Cookie: `${SESSION_COOKIE}=0x${"1".repeat(40)}.9999999999999.${"0".repeat(64)}` };
+    expect((await (await listKeys(get("", forged))).json()).keys).toEqual([]);
+    expect(await errorCode(await createKey(post({ name: "Bot" }, forged)))).toEqual([401, "wallet_required"]);
+  });
+
   it("wallet A can't see or revoke wallet B's key, and B's key works without a cookie", async () => {
     const [accountA, accountB] = [newAccount(), newAccount()];
     const [a, b] = [await login(accountA), await login(accountB)];

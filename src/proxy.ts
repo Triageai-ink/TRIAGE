@@ -5,6 +5,7 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { apiError } from "@/lib/api";
+import { clientIp } from "@/server/client-ip";
 import { openAiError } from "@/server/openai-errors";
 import { countInMemory, countShared, type Count } from "@/server/counters";
 
@@ -21,14 +22,6 @@ const ROUTER_LIMITS: Record<string, { name: string; limit: number }> = {
   "/api/v1/router/recommend": { name: "recommend", limit: DEFAULT_LIMIT },
   [CHAT_PATH]: { name: "chat", limit: DEFAULT_LIMIT },
 };
-
-/**
- * Vercel sets these headers itself, so callers can't fake them there. On any
- * other host, put a reverse proxy in front that does the same.
- */
-function clientIp(req: NextRequest): string {
-  return req.headers.get("x-real-ip")?.trim() || req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
-}
 
 /** The path as the router sees it, so "/router/%65xecute" can't dodge the stricter limit. */
 function routePath(req: NextRequest): string {

@@ -12,7 +12,7 @@ npm install
 npm run dev
 ```
 
-`npm test` runs the automated tests (no network or keys needed). `npm run build` makes a production build; `npm run typecheck` runs the TypeScript checker.
+`npm test` runs the automated tests (no network or keys needed). `npm run test:e2e` builds the site and tests it in Chromium (run `npx playwright install chromium` once first). `npm run build` makes a production build; `npm run typecheck` runs the TypeScript checker.
 
 ## Routes
 
@@ -20,7 +20,7 @@ npm run dev
 | --- | --- |
 | `/` | Landing: logo intro → welcome (ENTER) → main screen. The intro plays once per browser session; `/#welcome` and `/#main` link straight to a screen. |
 | `/leaderboard` | *Off by default, see [Launch switches](#launch-switches).* Crypto Trap Leaderboard. Filters, search, sort and the open model live in the URL (`?category=&q=&sort=&dir=&model=`), so any view can be shared. |
-| `/router` | Smart Router: a three-step builder that ranks live models for a job and saves up to 10 of them behind one API key, with an automatic cost summary and [USDC checkout](#payments) for paid models, plus the saved keys. Open to explore; saving needs a [signed-in wallet](#wallet-sign-in). |
+| `/router` | Smart Router: a three-step builder that ranks live models for a job and saves up to 10 of them behind one API key, with an automatic cost summary and [USDC checkout](#payments) for paid models, plus the saved keys. Free keys need no wallet; paid ones need a [signed-in wallet](#wallet-sign-in). |
 | `/integrations` | Copy-paste setup guides, tabs synced to `?tab=`: Cursor and AI editors, Python, TypeScript, Telegram and trading bots, cURL, and a preview of the MCP config builder and x402 inspector. MCP and x402 traces are still simulated. |
 | `/docs` | How Triage works, API reference, security, payments and fees, and legal. The legal text is a draft; have a lawyer review it. |
 | `/playground` | Redirects to `/router`. The old playground code is still in `src/components/router/`, but no page links to it. |
@@ -37,7 +37,7 @@ Both are off unless set to `true`, in `.env.local` or your host's settings. They
 
 ## Wallet sign-in
 
-Every page can be browsed freely. Paying and managing API keys need a signed-in wallet: connect one, then sign a free message. No gas, no third-party keys.
+Every page can be browsed freely. Free keys can be made and managed without a wallet. Paid keys need a signed-in one: connect one, then sign a free message. No gas, no third-party keys.
 
 | Route | What it does |
 | --- | --- |
@@ -46,7 +46,9 @@ Every page can be browsed freely. Paying and managing API keys need a signed-in 
 | `GET /api/v1/auth/session` | `{ authenticated, address }` |
 | `POST /api/v1/auth/logout` | Clears the cookie. |
 
-- `/api/v1/keys`, `/api/v1/router/simulate` and `/api/v1/router/execute` answer 401 `wallet_required` without a session (`requireWallet` in `src/server/auth.ts`). `/api/v1/chat/completions` takes API keys, not cookies.
+- `/api/v1/router/simulate` and `/api/v1/router/execute` answer 401 `wallet_required` without a session (`requireWallet` in `src/server/auth.ts`), and so does `POST /api/v1/keys` for paid models.
+- A free key made without a session belongs to the browser: a signed `triage_browser` cookie (HttpOnly, Secure, SameSite=Lax, 400 days) holds a random id, saved as `anon_…` in `owner_wallet`. A signed-in wallet also sees the browser's free keys, but they don't move to it. Losing the cookie, or changing the signing secret, leaves these keys working but unmanageable.
+- `/api/v1/chat/completions` takes API keys, not cookies.
 - Sessions are signed with `AUTH_SESSION_SECRET`, or `SUPABASE_SERVICE_ROLE_KEY` if that's blank. With neither, a public default is used, which is only fit for local development.
 - Only ordinary wallet accounts can sign in. Smart-contract wallets (ERC-1271) would need an RPC call to check.
 - Nonces are single-use across server instances only with Redis set up (see [Limits](#limits)).
@@ -57,7 +59,7 @@ Everything works without a key: live requests then get a sandbox reply. To turn 
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/v1/models` | Every OpenRouter model with provider, pricing, context length and a `fast` or `reasoning` tier. Filters: `?search=`, `?provider=`, `?tier=`. Cached for an hour; falls back to the last good list, then to the built-in models. |
+| `GET /api/v1/models` | Every model Triage can route to, with provider, pricing, context length and a `fast` or `reasoning` `tier`, plus `triage_tier` (`flagship`, `strong`, `solid` or `basic`, from benchmark results), `free_tier` and `job_tags`. `source` is `triage-router`, or `built-in` for the fallback list with sample prices. Filters: `?search=`, `?provider=`, `?tier=`. Cached for an hour; falls back to the last good list, then to the built-in models. |
 | `POST /api/v1/router/recommend` | `{ job, customPrompt?, filters? }` → `{ rankedModels, preselectedModelIds, … }`. Ranks the live catalogue for a job (`coding`, `trading`, `writing`, `music`, `image`, `video`, `agents`, or `custom` with a `customPrompt`). `free`, `long_context` and `high_quality_visuals` remove models that don't fit; `cheaper`, `faster` and `highest_quality` change the order. No wallet needed, and no model is called. |
 | `POST /api/v1/router/execute` | `{ prompt, mode: "auto" \| "manual", model?, byokKey?, byokProvider?, policyId? }` → `{ reply, modelUsed, fallbackUsed, note?, routeDecision, live }`. Blocks wallet secrets, picks a model, and moves to a backup if one fails. If the server's key is out of credit, a free model answers and `note` says so; a user's own key never falls back that way. |
 | `POST /api/v1/chat/completions` | The OpenAI-compatible gateway, see [Triage API keys](#triage-api-keys). |
@@ -76,7 +78,7 @@ One `trg_sk_...` key, created on `/router`, works with any OpenAI SDK at `https:
 - **Auto Route** keys (`routingMode: "auto"`) pick from the whole catalogue using the key's saved job and priorities. If the server's OpenRouter credit runs out, a free model answers.
 - **Preselected Stack** keys (`routingMode: "preselected"`, 1 to 10 `selectedModels`) only ever use those models: the best one for the prompt first, then the next if it fails.
 - **`X-Triage-Policy`** (`lowest-cost | balanced | max-security`) only applies to keys saved without a job, priorities or models.
-- **Managing keys** (signed-in wallet, own keys only): `POST /api/v1/keys` takes `name`, `txHash` (paid models only, see [Payments](#payments)), `job`, `customPrompt`, `filters`, `routingMode` and `selectedModels`; `PATCH /api/v1/keys/:id` changes the models behind a key without changing the key.
+- **Managing keys** (own keys only): `POST /api/v1/keys` takes `name` (optional, named after the job if left out), `txHash` (paid models only, see [Payments](#payments)), `job`, `customPrompt`, `filters`, `routingMode` and `selectedModels`; `PATCH /api/v1/keys/:id` changes the models behind a key without changing the key.
 - **Images and audio**: `modalities`, `audio` and `image_config` are passed on to models that support them. Models that OpenRouter only serves through its separate image or video APIs can't be used.
 - **Zero-Log mode**: with an `X-OpenRouter-Key` header the request runs on the user's own OpenRouter key. No usage log is written and nothing is added to the key's spend; only its request count and last-used time change.
 - **Limits**: 60 requests a minute per key and per IP address, and the site-wide daily cap below. On the server's key, answers stop at 4,096 tokens and messages at 200,000 characters.
@@ -89,6 +91,7 @@ Keys and usage metadata are saved in Supabase (`triage_api_keys`, `triage_usage_
 ### Limits
 
 - **Per IP address** (`src/proxy.ts`): 10 requests a minute to `POST /api/v1/router/execute`, 60 a minute to `POST /api/v1/router/simulate`, 60 a minute to `POST /api/v1/chat/completions`, 60 a minute to `POST /api/v1/router/recommend`, and 60 a minute to all other `/api/v1` routes together. Every answer has `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers. Beyond that the answer is HTTP 429 with a `Retry-After` header.
+- **Free keys without a wallet** (`ANONYMOUS_KEY_LIMIT` in `src/app/api/v1/keys/route.ts`): 10 a day per IP address, and 5 active per browser.
 - **Site-wide** (`src/server/daily-cap.ts`): `DAILY_LIVE_REQUEST_CAP` requests a day on the server's key (default 200, resets at midnight UTC, `0` turns them off). Requests with a user's own key don't count. One request can try up to three models if the first ones fail, plus three free ones if credit runs out; a Preselected Stack key can try each model in its stack.
 
 **Before going public on Vercel:**
@@ -117,8 +120,8 @@ Users pay per key; there is no account balance. A key costs the per-1M-token pri
 - `src/components/leaderboard/`: header & freshness badge, filter bar, sortable table, detail drawer.
 - `src/lib/router-sim.ts`: **simulated** Smart Router (classification, model selection, cost, latency, failover). Takes a `RouterSimulateRequest` and returns a `RouteDecision`, the shapes `POST /api/v1/router/simulate` will use in Step 6.
 - `src/lib/router-mock.ts`: starter prompts and sample responses.
-- `src/lib/integrations.ts`: API/MCP hosts (the MCP one is still a sandbox `.example` domain), quickstart snippets, MCP config builder, MCP tool list, and the zod schema for new API keys.
-- `src/lib/x402.ts`: **simulated** x402 flow on Base (`eip155:8453`): `X402Quote`, the base64 `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` payloads and the EIP-3009 typed data. The $TRIAGE token address and price are placeholders.
+- `src/lib/integrations.ts`: the API host (there is no MCP server yet, so configs show a stand-in name for its address), quickstart snippets, MCP config builder, MCP tool list, and the zod schema for new API keys.
+- `src/lib/x402.ts`: **simulated** x402 flow on Base (`eip155:8453`): `X402Quote`, the base64 `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` payloads and the EIP-3009 typed data. Names stand in for addresses that don't exist yet, and the $TRIAGE price is a placeholder.
 - `src/lib/wallet.ts`: wagmi + viem config for Base (`eip155:8453`) and Ethereum. Browser wallets (MetaMask, Coinbase Wallet, Rabby…) are found via EIP-6963, with an injected fallback; no WalletConnect, so no projectId. Also wallet error messages for people.
 - `src/lib/demo-wallet.ts`: the **Demo Wallet** connector, a simulated public address for trying the token page without an extension. Only there while Phase 2 is on. No keys, no signing, so it can't sign in.
 - `src/components/home/`: the home main screen's three cards and, while Phase 2 is on, the $TRIAGE launch strip. Flip `LAUNCH_STATUS` in `src/lib/token.ts` to `isLive: true` with the `contractAddress` at launch, and the strip switches to "Triage is Live" with a copyable address.

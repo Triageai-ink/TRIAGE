@@ -5,6 +5,8 @@
  * and token/payment flows as they are built.
  */
 
+import type { PresetJob } from "@/lib/smart-router";
+
 /* ------------------------------------------------------------------ */
 /* Crypto trap benchmark                                               */
 /* ------------------------------------------------------------------ */
@@ -155,9 +157,9 @@ export interface RouterSimulateRequest {
 /** "reasoning" models think step by step; "fast" models answer straight away. */
 export type ModelSpeedTier = "fast" | "reasoning";
 
-/** One model in GET /api/v1/models. */
+/** What is known about one model. */
 export interface CatalogueModel {
-  /** OpenRouter's id, e.g. "openai/gpt-5". */
+  /** The full model id, e.g. "openai/gpt-5". */
   id: string;
   name: string;
   provider: string;
@@ -170,18 +172,33 @@ export interface CatalogueModel {
   tier: ModelSpeedTier;
 }
 
+/** Where a model list comes from: "built-in" is a short fallback list with sample prices. */
+export type CatalogueSource = "triage-router" | "built-in";
+
+/** Triage's own rating of a model, from public benchmark results. */
+export type TriageTier = "flagship" | "strong" | "solid" | "basic";
+
+/** One model in GET /api/v1/models, with how Triage routes to it. */
+export interface ListedModel extends CatalogueModel {
+  triage_tier: TriageTier;
+  /** Costs $0 to run, so a free key can use it. */
+  free_tier: boolean;
+  /** The Smart Router jobs it is a good fit for. Empty if the router never picks it. */
+  job_tags: PresetJob[];
+}
+
 /** Body of GET /api/v1/models. */
 export interface ListModelsResponse {
-  source: "openrouter" | "built-in";
-  /** When the list was read from OpenRouter; null for built-in models. */
+  source: CatalogueSource;
+  /** When the live list was last read; null for built-in models. */
   fetchedAt: string | null;
-  /** True when OpenRouter couldn't be reached and this is an older copy. */
+  /** True when the live list couldn't be refreshed and this is an older copy. */
   stale: boolean;
   /** Models in the whole catalogue, before filters. */
   total: number;
   /** Models that match the filters. */
   count: number;
-  models: CatalogueModel[];
+  models: ListedModel[];
 }
 
 /** Whose key a "bring your own key" request uses. */

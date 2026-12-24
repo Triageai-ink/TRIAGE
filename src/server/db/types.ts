@@ -26,7 +26,10 @@ export interface NewApiKey extends KeyStack {
   spendCapUsd: number;
 }
 
-/** `wallet` is always the lowercase address of a signed-in wallet. */
+/**
+ * `wallet` is whoever owns the key: the lowercase address of a signed-in wallet,
+ * or "anon_…" for a browser that made a free key without one (src/server/auth.ts).
+ */
 export interface ApiKeyStore {
   /** Every key the wallet has, newest first, revoked ones included. */
   list(wallet: string): Promise<ApiKeyRecord[]>;

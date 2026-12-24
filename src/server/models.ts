@@ -6,7 +6,7 @@
  * copy, or the built-in leaderboard models if there is none.
  */
 import { z } from "zod";
-import type { CatalogueModel, ModelSpeedTier } from "@/types/triage";
+import type { CatalogueModel, CatalogueSource, ModelSpeedTier } from "@/types/triage";
 import { leaderboardModels } from "@/lib/mock-data";
 
 const MODELS_URL = "https://openrouter.ai/api/v1/models";
@@ -341,6 +341,9 @@ export function isFreeModel({ models, traits, source }: Catalogue, id: string): 
   return m.pricing.blendedPer1M === 0 && !traits.get(id)?.perRequest;
 }
 
+/** What API answers call the source. Which upstream the live list is read from stays on the server. */
+export const publicSource = ({ source }: Catalogue): CatalogueSource => (source === "openrouter" ? "triage-router" : source);
+
 /** For tests. */
 export function resetCatalogue(): void {
   cached = null;
@@ -362,7 +365,7 @@ const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 /** Everyday names that match neither OpenRouter's id nor our display name. */
 const PROVIDER_ALIASES: Record<string, string> = { mistral: "mistralai", grok: "xai", llama: "meta", claude: "anthropic" };
 
-export function filterModels(models: CatalogueModel[], { search, provider, tier }: ModelFilter): CatalogueModel[] {
+export function filterModels<M extends CatalogueModel>(models: M[], { search, provider, tier }: ModelFilter): M[] {
   const words = search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
   const asked = provider ? squash(provider) : "";
   const wanted = PROVIDER_ALIASES[asked] ?? asked;

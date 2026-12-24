@@ -8,7 +8,7 @@
 import { NextResponse } from "next/server";
 import { recommendSchema, type RecommendResponse } from "@/lib/smart-router";
 import { parseJsonBody } from "@/lib/api";
-import { getCatalogue } from "@/server/models";
+import { getCatalogue, publicSource } from "@/server/models";
 import { rankModels } from "@/server/ranker";
 
 export async function POST(req: Request) {
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   const body: RecommendResponse = {
     job,
     filters,
-    source: catalogue.source,
+    source: publicSource(catalogue),
     scannedCount: catalogue.models.length,
     matchCount: rankedModels.length,
     rankedModels,

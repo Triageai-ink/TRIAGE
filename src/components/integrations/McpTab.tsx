@@ -77,6 +77,8 @@ export default function McpTab() {
         <CodeBlock code={json} title={info.file} copyLabel="MCP config" />
 
         <p className="ig-note">
+          <code className="ig-inline">TRIAGE_MCP_SERVER_URL</code> stands in for the server’s address, which we’ll publish when it
+          goes live.{" "}
           {auth === "api-key" ? (
             client === "claude-desktop" ? (
               <>Replace <code className="ig-inline">YOUR_TRIAGE_API_KEY</code> with a key from the <Link className="link-quiet" href="/router">Router page</Link>.</>
@@ -89,7 +91,7 @@ export default function McpTab() {
           ) : (
             <>
               In x402 mode there’s no API key: the server answers paid tool calls with HTTP 402 and your
-              agent pays per call from this wallet address (public address only, never a private key).
+              agent pays per call from its own wallet address (public address only, never a private key).
               Your client needs an x402-capable proxy to pay automatically.{" "}
               <Link className="link-quiet" href="/integrations?tab=x402">
                 See the payment flow

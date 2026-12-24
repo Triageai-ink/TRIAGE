@@ -17,6 +17,9 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Next.js only writes switches that are set into the browser code. Writing "false"
+  // too lets the build leave out what is switched off, such as the demo wallet.
+  env: { NEXT_PUBLIC_ENABLE_PHASE2_TOKEN: String(PHASE2_TOKEN_ENABLED) },
   headers: async () => [{ source: "/:path*", headers: securityHeaders }],
   // Temporary redirects (HTTP 307), so browsers don't remember them after launch.
   redirects: async () => [

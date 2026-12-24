@@ -10,7 +10,7 @@ import { createConnector } from "wagmi";
 import { getAddress, numberToHex, SwitchChainError, type Address, type EIP1193RequestFn } from "viem";
 
 export const DEMO_CONNECTOR_ID = "triage-demo";
-export const DEMO_ADDRESS: Address = getAddress("0xde30a1e5b0c47f2d9e8b6a5c1f0d3e7a9b247a1e");
+export const DEMO_ADDRESS: Address = /* @__PURE__ */ getAddress("0xde30a1e5b0c47f2d9e8b6a5c1f0d3e7a9b247a1e");
 
 const STORAGE_KEY = "triage:demo-wallet";
 

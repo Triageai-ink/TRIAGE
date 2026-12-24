@@ -21,7 +21,8 @@ interface QuoteInspectorProps {
   onNewQuote: () => void;
 }
 
-const short = (addr: string) => `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+/** Shortens addresses, and leaves the names that stand in for missing ones whole. */
+const short = (addr: string) => (addr.startsWith("0x") ? `${addr.slice(0, 6)}…${addr.slice(-4)}` : addr);
 
 export default function QuoteInspector({ quote, asset, onAsset, secondsLeft, onNewQuote }: QuoteInspectorProps) {
   const id = useId();
@@ -138,7 +139,7 @@ export default function QuoteInspector({ quote, asset, onAsset, secondsLeft, onN
 
       {a.placeholder && (
         <p className="ig-note">
-          $TRIAGE isn’t deployed yet: the token address is a placeholder and the amount uses a simulated
+          $TRIAGE isn’t deployed yet: it has no token address, and the amount uses a simulated
           reference price of {formatUsd(TRIAGE_REFERENCE_PRICE_USD)} per TRIAGE. The token must support
           EIP-3009 for this flow.
         </p>
