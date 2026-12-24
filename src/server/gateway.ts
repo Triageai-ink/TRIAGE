@@ -9,9 +9,9 @@ import { ROUTER_MODEL } from "@/lib/integrations";
 import type { KeyStack } from "@/lib/smart-router";
 import { frontierBaseline, newRequestId, simulateRoute } from "@/lib/router-sim";
 import { countHostedRequest } from "@/server/daily-cap";
-import { ATTEMPT_TIMEOUT_MS, MAX_ATTEMPTS, TOTAL_TIMEOUT_MS, freeTargets, routerPicks, tryTargets, type Target } from "@/server/live-router";
-import { getCatalogue, isFreeModel, MODEL_NAMES } from "@/server/models";
-import { autoPicks, orderStack, type RequestNeeds } from "@/server/ranker";
+import { ATTEMPT_TIMEOUT_MS, MAX_ATTEMPTS, TOTAL_TIMEOUT_MS, routerPicks, tryTargets, type Target } from "@/server/live-router";
+import { FREE_ROUTER, getCatalogue, getFreeModels, isFreeModel, MODEL_NAMES, type Catalogue } from "@/server/models";
+import { autoPicks, canServe, orderStack, type RequestNeeds } from "@/server/ranker";
 import { callOpenRouterChat, MAX_OUTPUT_TOKENS, ProviderError, type CompletionAnswer } from "@/server/providers";
 
 export const isAutoModel = (model: string) => model === ROUTER_MODEL || model === "auto";
@@ -22,14 +22,36 @@ export interface GatewayRoute {
   /** True when it may only use the models saved with the key. */
   stack: boolean;
   tier: ComplexityTierId;
-  /** Models to try, best first. A model asked for by name is never swapped for another. */
+  /** True when only free models run, and any of them may stand in for another. */
+  cascade: boolean;
+  /** Models to try, best first. Outside a cascade, a model asked for by name is never swapped for another. */
   targets: Target[];
 }
 
 /** Pictures, songs and clips take longer than text. Leaves time for one backup. */
 const MEDIA_TIMEOUT_MS = 75_000;
 
+/** Free models are often busy, so a cascade tries many and gives up on each one quickly. */
+export const FREE_FALLBACKS = 6;
+export const FREE_ATTEMPT_TIMEOUT_MS = 8_000;
+/** For the whole cascade, to stay well inside serverless time limits. */
+export const FREE_TOTAL_TIMEOUT_MS = 25_000;
+
 const asTarget = (id: string): Target => ({ id, apiName: id });
+const isFreeId = (id: string) => id.endsWith(":free") || id === FREE_ROUTER;
+
+/** `first`, then other free models that can take the request, then the free router: one try and up to FREE_FALLBACKS more. */
+async function freeCascade(catalogue: Catalogue, first: string[], needs: RequestNeeds): Promise<Target[]> {
+  const others = (await getFreeModels()).filter((model) => {
+    // A "~" id is another name for a model that's listed anyway.
+    if (model.id.startsWith("~")) return false;
+    const traits = catalogue.traits.get(model.id);
+    return !traits || (traits.chat && traits.output.includes("text") && canServe({ model, traits }, needs));
+  });
+  const ids = [...new Set([...first, ...others.map((m) => m.id)])];
+  const named = ids.includes(FREE_ROUTER) ? ids.slice(0, FREE_FALLBACKS + 1) : [...ids.slice(0, FREE_FALLBACKS), FREE_ROUTER];
+  return named.map(asTarget);
+}
 
 /**
  * `needs.prompt` is the latest user message, which is what the classifier reads.
@@ -37,7 +59,9 @@ const asTarget = (id: string): Target => ({ id, apiName: id });
  * its chosen models, or the best ones for its job and filters. Keys saved
  * without either use the prompt-by-prompt router and `policyId`.
  *
- * With `freeOnly`, paid models are left out, so there may be no targets at all.
+ * With `freeOnly`, or when a ":free" model is asked for, the request cascades
+ * over free models. `freeOnly` refuses a paid model asked for by name: there are
+ * no targets then.
  */
 export async function planRoute(
   model: string,
@@ -53,16 +77,30 @@ export async function planRoute(
   );
   const { tier } = decision;
   const catalogue = await getCatalogue();
-  const allowed = (ids: string[]) => (freeOnly ? ids.filter((id) => isFreeModel(catalogue, id)) : ids).map(asTarget);
-  if (!isAutoModel(model)) return { auto: false, stack: false, tier, targets: allowed([model]) };
+  const all = { ...needs, tier };
+  const isFree = (id: string) => id === FREE_ROUTER || isFreeModel(catalogue, id);
+  const cascade = async (first: string[]): Promise<GatewayRoute> => ({
+    auto: true,
+    stack: false,
+    cascade: true,
+    tier,
+    targets: await freeCascade(catalogue, first.filter(isFree), all),
+  });
+
+  if (!isAutoModel(model)) {
+    // A ":free" model that's no longer offered is skipped, and the others answer.
+    if (isFreeId(model) || (freeOnly && isFree(model))) return cascade([model]);
+    return { auto: false, stack: false, cascade: false, tier, targets: freeOnly ? [] : [asTarget(model)] };
+  }
 
   if (key.routingMode === "preselected" && key.selectedModels.length) {
-    const ids = orderStack(catalogue, key.selectedModels, key, { ...needs, tier });
-    return { auto: false, stack: true, tier, targets: allowed(ids) };
+    const ids = orderStack(catalogue, key.selectedModels, key, all);
+    return freeOnly ? cascade(ids) : { auto: false, stack: true, cascade: false, tier, targets: ids.map(asTarget) };
   }
-  const picks = key.job || key.filters.length ? allowed(autoPicks(catalogue, key, { ...needs, tier })) : [];
-  const targets = picks.length ? picks : freeOnly ? await freeTargets([]) : routerPicks(decision, "openrouter");
-  return { auto: true, stack: false, tier, targets: targets.slice(0, MAX_ATTEMPTS) };
+  const picks = key.job || key.filters.length ? autoPicks(catalogue, key, all) : [];
+  if (freeOnly) return cascade(picks.filter((id) => id !== FREE_ROUTER));
+  const targets = picks.length ? picks.map(asTarget) : routerPicks(decision, "openrouter");
+  return { auto: true, stack: false, cascade: false, tier, targets: targets.slice(0, MAX_ATTEMPTS) };
 }
 
 export interface GatewayResult {
@@ -85,6 +123,13 @@ export interface GatewayRun {
   /** The user's own OpenRouter key, or undefined to use the server's. */
   byokKey?: string;
   signal: AbortSignal;
+}
+
+/** A 200 that failed part-way or holds nothing. One cut off by the caller's own token limit counts as an answer. */
+function isUnusable({ choices: [{ message, finish_reason }] }: CompletionAnswer): boolean {
+  if (finish_reason === "error") return true;
+  if (finish_reason === "length" || message.content?.trim() || message.tool_calls?.length) return false;
+  return !message.refusal && !message.images && !message.audio;
 }
 
 /** Throws ProviderError or DailyCapError. */
@@ -125,12 +170,17 @@ export async function runGateway(run: GatewayRun): Promise<GatewayResult> {
     route.targets,
     {
       ownKey: !!byokKey,
-      freeFallback: route.auto && !byokKey,
+      freeFallback: route.auto && !route.cascade && !byokKey,
       signal,
-      skipUnaffordable: route.stack,
-      attemptTimeoutMs: (t) => (route.targets.length === 1 && !route.auto ? TOTAL_TIMEOUT_MS : makes(t).length ? MEDIA_TIMEOUT_MS : ATTEMPT_TIMEOUT_MS),
+      skipUnaffordable: route.stack || route.cascade,
+      totalTimeoutMs: route.cascade ? FREE_TOTAL_TIMEOUT_MS : TOTAL_TIMEOUT_MS,
+      attemptTimeoutMs: (t) => (route.cascade ? FREE_ATTEMPT_TIMEOUT_MS : route.targets.length === 1 && !route.auto ? TOTAL_TIMEOUT_MS : makes(t).length ? MEDIA_TIMEOUT_MS : ATTEMPT_TIMEOUT_MS),
     },
-    (t, timeoutMs) => callOpenRouterChat(key, bodyFor(t), signal, timeoutMs),
+    async (t, timeoutMs) => {
+      const answer = await callOpenRouterChat(key, bodyFor(t), signal, timeoutMs);
+      if (route.cascade && isUnusable(answer)) throw new ProviderError("no_answer", 200);
+      return answer;
+    },
   );
 
   const promptTokens = answer.usage?.prompt_tokens ?? Math.ceil(run.inputChars / 4);
@@ -149,7 +199,7 @@ async function price(target: Target, input: number, output: number, charged: num
   };
   const baseline =
     listed(MODEL_NAMES[frontierBaseline.id].openRouter) ?? ((input + output) * frontierBaseline.costPer1MTokens) / 1e6;
-  const free = target.apiName.endsWith(":free");
+  const free = isFreeId(target.apiName);
   // With no price to go by, assume the most expensive model, so a spend cap can't be passed unnoticed.
   const costUsd = charged ?? (free ? 0 : (listed(target.apiName) ?? baseline));
   const saved = baseline > 0 ? ((baseline - costUsd) / baseline) * 100 : 0;

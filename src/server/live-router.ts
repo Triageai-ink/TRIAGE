@@ -157,6 +157,8 @@ interface TryOptions {
   skipUnaffordable?: boolean;
   signal: AbortSignal;
   attemptTimeoutMs?: (target: Target) => number;
+  /** For all tries together. */
+  totalTimeoutMs?: number;
 }
 
 interface TryResult<T> {
@@ -173,10 +175,10 @@ interface TryResult<T> {
 /** Calls each model until one answers. Throws the last ProviderError if none does. */
 export async function tryTargets<T>(
   targets: Target[],
-  { ownKey, freeFallback, skipUnaffordable, signal, attemptTimeoutMs = () => ATTEMPT_TIMEOUT_MS }: TryOptions,
+  { ownKey, freeFallback, skipUnaffordable, signal, attemptTimeoutMs = () => ATTEMPT_TIMEOUT_MS, totalTimeoutMs = TOTAL_TIMEOUT_MS }: TryOptions,
   call: (target: Target, timeoutMs: number) => Promise<T>,
 ): Promise<TryResult<T>> {
-  const deadline = Date.now() + TOTAL_TIMEOUT_MS;
+  const deadline = Date.now() + totalTimeoutMs;
   const firstChoice = targets[0];
   let onFreeModels = false;
   let lastError = new ProviderError("unavailable");

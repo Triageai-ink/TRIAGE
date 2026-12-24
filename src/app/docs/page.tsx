@@ -141,7 +141,8 @@ export default function DocsPage() {
             <h3>Automatic failover</h3>
             <p>
               If a model is busy, down or too slow, Triage moves to the next one in the same request. Asking for one model by name
-              turns this off: only that model is tried.
+              turns this off: only that model is tried. Free models are the exception: if one is unavailable, another free model
+              answers.
             </p>
           </Section>
 
@@ -179,7 +180,7 @@ export default function DocsPage() {
             <Rows
               head={["Header", "Meaning"]}
               rows={[
-                [<C key="a">x-triage-routed-model</C>, "The model that answered."],
+                [<C key="a">x-triage-model</C>, <>The model that answered. Also sent as <C>x-triage-routed-model</C>.</>],
                 [<C key="b">x-triage-tier</C>, "How complex the prompt was judged to be."],
                 [<C key="c">x-triage-savings-percent</C>, "Estimated saving against a top-tier model."],
                 [<C key="d">x-ratelimit-remaining-requests</C>, "Requests this key has left in the current minute."],

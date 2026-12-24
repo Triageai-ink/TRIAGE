@@ -444,7 +444,7 @@ export interface RequestNeeds {
   tokens: number;
 }
 
-const canServe = (c: Candidate, n: RequestNeeds) =>
+export const canServe = (c: Candidate, n: RequestNeeds) =>
   (!n.tools || c.traits.tools) &&
   (!n.images || c.traits.input.includes("image")) &&
   (c.model.contextLength === null || c.model.contextLength > n.tokens);
