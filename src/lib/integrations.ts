@@ -5,7 +5,9 @@
 import { z } from "zod";
 import { JOBS, type JobId, type KeyStack } from "@/lib/smart-router";
 
-export const API_BASE_URL = "https://triage-two-eta.vercel.app/api/v1";
+/** The site's public address. https://triage-two-eta.vercel.app serves the same app and API. */
+export const SITE_URL = "https://www.triageai.ink";
+export const API_BASE_URL = `${SITE_URL}/api/v1`;
 /** Router model id: lets TRIAGE pick the model per request. */
 export const ROUTER_MODEL = "triage/auto";
 /** Shown wherever a specific model is used as the example. */

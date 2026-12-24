@@ -72,7 +72,7 @@ Everything works without a key: live requests then get a sandbox reply. To turn 
 
 ### Triage API keys
 
-One `trg_sk_...` key, created on `/router`, works with any OpenAI SDK at `https://triage-two-eta.vercel.app/api/v1`.
+One `trg_sk_...` key, created on `/router`, works with any OpenAI SDK at `https://www.triageai.ink/api/v1`.
 
 - **Model**: `triage/auto`, `auto` or none uses what is saved with the key. Any OpenRouter id runs exactly that model, with no backup, unless it ends in `:free`.
 - **Free models**: a `:free` id, or any request on a free key, moves on to other free models if one is busy, down, retired or silent for 8 seconds: up to 6 more, the last being `openrouter/free`, within 25 seconds in total. This also goes beyond a free key's own stack. The model that answered is in `model`, `X-Triage-Model` and the usage log.

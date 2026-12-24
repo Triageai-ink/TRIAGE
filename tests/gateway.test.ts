@@ -215,9 +215,10 @@ describe("POST /chat/completions: who may call it", () => {
     expect((await chat(secret, {}, { "X-OpenRouter-Key": OWN })).status).toBe(200);
   });
 
-  it("answers CORS preflights", () => {
-    const res = OPTIONS(new Request("http://localhost", { headers: { "Access-Control-Request-Headers": "authorization,x-stainless-os" } }));
+  it.each(["https://www.triageai.ink", "https://triage-two-eta.vercel.app"])("answers CORS preflights on %s", (site) => {
+    const res = OPTIONS(new Request(`${site}/api/v1/chat/completions`, { headers: { Origin: site, "Access-Control-Request-Headers": "authorization,x-stainless-os" } }));
     expect(res.status).toBe(204);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(res.headers.get("Access-Control-Allow-Headers")).toBe("authorization,x-stainless-os");
   });
 });
@@ -388,7 +389,7 @@ describe("POST /chat/completions: usage", () => {
 describe("quickstart", () => {
   it.each(QUICKSTART_LANGS.map((l) => l.id))("%s shows the live URL with both kinds of model", (lang) => {
     const code = quickstartSnippet(lang, "balanced");
-    expect(API_BASE_URL).toBe("https://triage-two-eta.vercel.app/api/v1");
+    expect(API_BASE_URL).toBe("https://www.triageai.ink/api/v1");
     for (const text of [API_BASE_URL, "triage/auto", "openai/gpt-4o-mini"]) expect(code).toContain(text);
     expect(code).not.toContain(".example");
   });
