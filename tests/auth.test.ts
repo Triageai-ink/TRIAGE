@@ -83,6 +83,11 @@ describe("POST /auth/verify", () => {
     expect(await session({ Cookie: `theme=dark; ${cookie.split(";")[0]}` })).toEqual({ authenticated: true, address });
   });
 
+  it.each(["www.triageai.ink", "triage-two-eta.vercel.app"])("signs in on %s", async (host) => {
+    const body = await signed(newAccount(), { origin: `https://${host}` });
+    expect((await verify(post(body, { host }))).status).toBe(200);
+  });
+
   it("refuses a used nonce", async () => {
     const body = await signed(newAccount());
     expect((await verify(post(body))).status).toBe(200);

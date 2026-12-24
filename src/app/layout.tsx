@@ -9,8 +9,13 @@ import "@/styles/wallet.css";
 import "@/styles/home.css";
 import "@/styles/docs.css";
 import WalletProvider from "@/components/wallet/WalletProvider";
+import { SITE_URL } from "@/lib/integrations";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
+  // "./" is the address of the page being shown, always on SITE_URL.
+  alternates: { canonical: "./" },
+  openGraph: { type: "website", siteName: "TRIAGE", url: "./" },
   title: {
     default: "TRIAGE — Next-Generation Systems",
     template: "%s — TRIAGE",

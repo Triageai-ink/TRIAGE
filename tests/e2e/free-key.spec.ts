@@ -85,7 +85,7 @@ test("one click makes a free key while paid models are selected, with a test com
   const secret = (await reveal.locator(".ig-reveal__key code").textContent())!;
   expect(secret).toMatch(/^trg_sk_[0-9a-f]{32}$/);
   const command = reveal.locator("pre");
-  await expect(command).toContainText("https://triage-two-eta.vercel.app/api/v1/chat/completions");
+  await expect(command).toContainText("https://www.triageai.ink/api/v1/chat/completions");
   await expect(command).toContainText(`Authorization: Bearer ${secret}`);
   await expect(reveal.getByRole("button", { name: "Copy test command" })).toBeVisible();
 
