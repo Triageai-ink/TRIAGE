@@ -10,6 +10,7 @@ export interface SocialConfig {
 export const SOCIAL: SocialConfig = {
   x: "https://x.com/triage__1",
   xHandle: "@triage__1",
+  github: "https://github.com/triageai-ink/TRIAGE",
 };
 
 export interface SocialLink {

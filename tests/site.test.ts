@@ -135,23 +135,27 @@ describe("/docs", () => {
 
 describe("official links", () => {
   const X_LINK = /<a class="social__link" href="https:\/\/x\.com\/triage__1" target="_blank" rel="noopener noreferrer"[^>]*>.*?<\/a>/g;
+  const GITHUB_LINK = /<a class="social__link" href="https:\/\/github\.com\/triageai-ink\/TRIAGE" target="_blank" rel="noopener noreferrer"[^>]*><svg.*?<\/svg>GitHub<\/a>/g;
 
-  it.each(PAGES)("%s has one footer with the logo and only the X account", (path, Page) => {
+  it.each(PAGES)("%s has one footer with the logo, the X account and the GitHub repository", (path, Page) => {
     const footers = page(path, Page).match(/<footer.*?<\/footer>/g)!;
     expect(footers).toHaveLength(1);
     expect(footers[0]).toContain('alt="TRIAGE"');
-    expect(footers[0].match(/<a /g)).toHaveLength(1);
+    expect(footers[0].match(/<a /g)).toHaveLength(2);
     expect(text(footers[0].match(X_LINK)![0]).trim()).toBe("@triage__1");
+    expect(footers[0].match(GITHUB_LINK)).toHaveLength(1);
   });
 
   it("are in the docs, in a section the sidebar links to", () => {
     const out = page("/docs", DocsPage);
     expect(out.match(/<nav class="dc-nav".*?<\/nav>/)![0]).toContain('href="#community"');
-    expect(out.match(/<section id="community".*?<\/section>/)![0].match(X_LINK)).toHaveLength(1);
+    const community = out.match(/<section id="community".*?<\/section>/)![0];
+    expect(community.match(X_LINK)).toHaveLength(1);
+    expect(community.match(GITHUB_LINK)).toHaveLength(1);
   });
 
-  it("show Telegram and GitHub only once they are set", () => {
-    expect(socialLinks().map((l) => l.id)).toEqual(["x"]);
+  it("show an optional account only once it is set", () => {
+    expect(socialLinks().map((l) => l.id)).toEqual(["x", "github"]);
     expect(socialLinks({ ...SOCIAL, telegram: "", github: undefined }).map((l) => l.id)).toEqual(["x"]);
     const links = socialLinks({ ...SOCIAL, telegram: "https://t.me/example", github: "https://github.com/example" });
     const out = html(createElement(SocialLinks, { links }));
