@@ -28,12 +28,13 @@ const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/
 const PAGES: [string, () => ReactElement][] = [["/", HomePage], ["/router", RouterPage], ["/integrations", IntegrationsPage], ["/docs", DocsPage]];
 
 describe("every page", () => {
-  it.each(PAGES)("%s has the nav in order, no $TRIAGE, no slang and no dead links", (path, Page) => {
+  it.each(PAGES)("%s has the nav in order, no $TRIAGE outside the flywheel, no slang and no dead links", (path, Page) => {
     const out = page(path, Page);
     const primary = out.match(/<nav class="nav__links".*?<\/nav>/)![0];
     expect(text(primary).trim()).toBe("Home Router Integrations Docs Coming Soon");
     expect(out.indexOf("Connect Wallet", out.indexOf(primary))).toBeGreaterThan(0);
-    expect(out).not.toContain("$TRIAGE ");
+    // Only the docs' Triage Flywheel section names the token
+    expect(out.replace(/<section id="flywheel".*?<\/section>/, "")).not.toContain("$TRIAGE ");
     expect(text(out)).not.toMatch(/\bdevs?\b|playground/i);
 
     const routes = new Set(PAGES.map(([p]) => p));
@@ -112,7 +113,7 @@ describe("/docs", () => {
   it("opens with the Vision section, first in the page and the sidebar", () => {
     const out = page("/docs", DocsPage);
     expect(out.match(/<nav class="dc-nav".*?<\/nav>/)![0]).toMatch(/^<nav[^>]*><a href="#vision"[^>]*>Vision<\/a><a href="#how-it-works"/);
-    expect([...out.matchAll(/<section id="([^"]+)"/g)].map((m) => m[1])).toEqual(["vision", "how-it-works", "api", "security", "payments", "legal", "community"]);
+    expect([...out.matchAll(/<section id="([^"]+)"/g)].map((m) => m[1])).toEqual(["vision", "how-it-works", "api", "security", "payments", "flywheel", "legal", "community"]);
     const vision = out.match(/<section id="vision".*?<\/section>/)![0];
     expect(vision).toContain(">Vision</h2>");
     expect([...vision.matchAll(/<p>(.*?)<\/p>/g)].map((m) => m[1])).toEqual([
@@ -121,6 +122,30 @@ describe("/docs", () => {
       "Routing is only the starting point. As teams and autonomous agents rely on AI across coding, trading, research, and production workflows, the longer-term vision extends into deeper reliability, model safety benchmarking, and seamless onchain settlement—so both human developers and autonomous software can discover, route, and pay for intelligence without friction or vendor lock-in.",
       "The bigger picture is a single, neutral routing layer for the AI economy: one key, live model selection, and transparent pay-as-you-go economics that put developers back in control of quality, speed, and cost.",
     ]);
+  });
+
+  it("has the Triage Flywheel section, word for word, and links to it in the sidebar", () => {
+    const out = page("/docs", DocsPage);
+    expect(out.match(/<nav class="dc-nav".*?<\/nav>/)![0]).toMatch(/<a href="#flywheel"[^>]*>Triage Flywheel<\/a>/);
+    const flywheel = out.match(/<section id="flywheel".*?<\/section>/)![0];
+    const plain = (markup: string) => markup.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&");
+    const all = (tag: string) => [...flywheel.matchAll(new RegExp(`<${tag}(?: [^>]*)?>(.*?)</${tag}>`, "g"))].map((m) => plain(m[1]));
+    expect(all("h2")).toEqual(["Triage Flywheel"]);
+    expect(all("h3")).toEqual(["Tokenomics — 70 / 30 Platform Fee Split", "Ecosystem Activity Programs"]);
+    expect(all("p")).toEqual([
+      "Triage is designed so that real developer adoption directly strengthens the $TRIAGE ecosystem. Every paid unified API key generates verifiable platform routing revenue that feeds back into on-chain supply reduction and active product development, while ongoing community programs keep developers testing, steering the roadmap, and shipping alongside the core team.",
+      "Every paid unified API key carries a transparent 10% Triage routing fee on top of exact upstream AI model costs. That platform fee is allocated across two dedicated tracks:",
+    ]);
+    expect(all("li")).toEqual([
+      "70% Open-Market Buyback & Burn: Allocated directly to purchasing $TRIAGE on the open market and permanently removing it from circulation via on-chain burn transactions—tying platform growth and API demand directly to long-term supply reduction.",
+      "30% Triage Treasury & Ecosystem Growth: Allocated to core routing infrastructure, continuous engineering, and funding the developer bounties and weekly community reward programs that drive new adoption.",
+      "Weekly “Test Triage” Proof-of-Usage Contest: Every week, developers and community members can mint a $0 free unified key at triageai.ink, run a live routed prompt across 480+ models, and share verified output tagging @triage__1 to qualify for weekly $TRIAGE rewards—turning real hands-on testing into continuous organic discovery.",
+      "Weekly Community Build Polls: Each week on X, users and developers vote directly on the next integration guide, router filter, or workflow enhancement to prioritize, keeping our roadmap transparent, responsive, and aligned with real production demand.",
+      "Standing Feedback & Bug Bounties: Builders who surface verified routing bugs, edge cases, or practical product upgrades that ship into production on github.com/triageai-ink/TRIAGE earn standing $TRIAGE rewards—incentivizing continuous quality hardening from the community.",
+      "Weekly Shipping Reports: Every week, we publish a concise engineering recap covering the new features, refinements, and fixes shipped across GitHub and triageai.ink so holders and developers have a clear, public record of ongoing execution.",
+    ]);
+    expect(flywheel.match(/<ol/g)).toHaveLength(1);
+    expect(text(out)).not.toMatch(/simulated|sandbox|not deployed/i);
   });
 
   it("has every section and the fee table", () => {
