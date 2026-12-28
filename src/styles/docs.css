@@ -38,6 +38,21 @@
 .dc-table--num td { font-variant-numeric: tabular-nums; }
 .ig-code + .dc-table { margin-top: 12px; }
 
+/* Triage Flywheel: the fee split as a 70 / 30 bar over two cards, then the numbered programs */
+.dc-split-bar { height: 6px; margin: 18px 0 12px; border-radius: 999px; background: linear-gradient(90deg, var(--violet-bright) 0 calc(70% - 2px), transparent 0 calc(70% + 2px), rgba(154, 107, 255, .35) 0); }
+.dc-section .dc-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: none; padding: 0; list-style: none; }
+.dc-split li { margin: 0; padding: 20px; border: 1px solid rgba(200, 170, 255, .14); border-radius: 14px; background: rgba(123, 60, 255, .07); font-size: 14px; }
+.dc-split strong { display: block; margin-bottom: 8px; font-size: 15px; line-height: 1.4; }
+.dc-split__share { display: block; margin-bottom: 6px; color: var(--violet-bright); font-size: 34px; letter-spacing: -.02em; line-height: 1.1; }
+.dc-programs { max-width: 72ch; margin: 0; padding-left: 24px; }
+.dc-section .dc-programs li { margin: 0; padding: 14px 0 14px 6px; border-top: 1px solid rgba(255, 255, 255, .06); }
+.dc-section .dc-programs li:first-child { padding-top: 0; border-top: 0; }
+.dc-section .dc-programs li:last-child { padding-bottom: 0; }
+.dc-programs li::marker { font-weight: 600; font-variant-numeric: tabular-nums; }
+.dc-programs strong { display: block; margin-bottom: 2px; }
+.dc-programs a { color: var(--violet-bright); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.dc-programs a:hover, .dc-programs a:focus-visible { color: var(--text); }
+
 @media (max-width: 900px) {
   .dc { grid-template-columns: minmax(0, 1fr); gap: 20px; margin-top: 24px; }
   .dc-nav { position: static; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; border: 0; background: none; }
@@ -46,6 +61,7 @@
 }
 @media (max-width: 600px) {
   .dc-section { padding: 22px 16px; }
+  .dc-section .dc-split { grid-template-columns: minmax(0, 1fr); }
   .dc-table:not(.dc-table--num) :is(tbody, tr, td) { display: block; }
   .dc-table:not(.dc-table--num) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .dc-table:not(.dc-table--num) tr { padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, .06); }

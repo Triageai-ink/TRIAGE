@@ -9,6 +9,7 @@ import CodeBlock from "@/components/integrations/CodeBlock";
 import { API_BASE_URL, EXAMPLE_MODEL, ROUTER_MODEL } from "@/lib/integrations";
 import { REQUESTS_PER_MILLION, ROUTING_FEE_PERCENT, formatDollars, paymentQuote } from "@/lib/payments";
 import { MAX_STACK } from "@/lib/smart-router";
+import { SOCIAL } from "@/lib/social";
 import { getCatalogue } from "@/server/models";
 
 export const metadata: Metadata = {
@@ -25,6 +26,7 @@ const SECTIONS: DocsLink[] = [
   { id: "api", label: "API Reference" },
   { id: "security", label: "Security & Wallet Shield" },
   { id: "payments", label: "Payments & Fees" },
+  { id: "flywheel", label: "Triage Flywheel" },
   { id: "legal", label: "Legal" },
   { id: "community", label: "Community & Official Links" },
 ];
@@ -329,6 +331,62 @@ export default function DocsPage() {
           </Section>
 
           <Section index={5}>
+            <p>
+              Triage is designed so that real developer adoption directly strengthens the $TRIAGE ecosystem. Every paid
+              unified API key generates verifiable platform routing revenue that feeds back into on-chain supply reduction
+              and active product development, while ongoing community programs keep developers testing, steering the
+              roadmap, and shipping alongside the core team.
+            </p>
+            <h3>Tokenomics — 70 / 30 Platform Fee Split</h3>
+            <p>
+              Every paid unified API key carries a transparent {ROUTING_FEE_PERCENT}% Triage routing fee on top of exact
+              upstream AI model costs. That platform fee is allocated across two dedicated tracks:
+            </p>
+            <div className="dc-split-bar" aria-hidden="true" />
+            <ul className="dc-split">
+              <li>
+                <strong>
+                  <span className="dc-split__share">70%</span> Open-Market Buyback &amp; Burn:
+                </strong>{" "}
+                Allocated directly to purchasing $TRIAGE on the open market and permanently removing it from circulation via
+                on-chain burn transactions—tying platform growth and API demand directly to long-term supply reduction.
+              </li>
+              <li>
+                <strong>
+                  <span className="dc-split__share">30%</span> Triage Treasury &amp; Ecosystem Growth:
+                </strong>{" "}
+                Allocated to core routing infrastructure, continuous engineering, and funding the developer bounties and
+                weekly community reward programs that drive new adoption.
+              </li>
+            </ul>
+            <h3>Ecosystem Activity Programs</h3>
+            <ol className="dc-programs">
+              <li>
+                <strong>Weekly “Test Triage” Proof-of-Usage Contest:</strong> Every week, developers and community members can
+                mint a $0 free unified key at triageai.ink, run a live routed prompt across 480+ models, and share verified
+                output tagging <a href={SOCIAL.x} target="_blank" rel="noopener noreferrer">{SOCIAL.xHandle}</a> to qualify for
+                weekly $TRIAGE rewards—turning real hands-on testing into continuous organic discovery.
+              </li>
+              <li>
+                <strong>Weekly Community Build Polls:</strong> Each week on X, users and developers vote directly on the next
+                integration guide, router filter, or workflow enhancement to prioritize, keeping our roadmap transparent,
+                responsive, and aligned with real production demand.
+              </li>
+              <li>
+                <strong>Standing Feedback &amp; Bug Bounties:</strong> Builders who surface verified routing bugs, edge cases,
+                or practical product upgrades that ship into production on{" "}
+                <a href={SOCIAL.github} target="_blank" rel="noopener noreferrer">github.com/triageai-ink/TRIAGE</a> earn
+                standing $TRIAGE rewards—incentivizing continuous quality hardening from the community.
+              </li>
+              <li>
+                <strong>Weekly Shipping Reports:</strong> Every week, we publish a concise engineering recap covering the new
+                features, refinements, and fixes shipped across GitHub and triageai.ink so holders and developers have a
+                clear, public record of ongoing execution.
+              </li>
+            </ol>
+          </Section>
+
+          <Section index={6}>
             <p className="dc-date">Last updated December 23, 2026</p>
             <h3 id="terms">Terms of Service</h3>
             <ul>
@@ -373,7 +431,7 @@ export default function DocsPage() {
             </ul>
           </Section>
 
-          <Section index={6}>
+          <Section index={7}>
             <p>Building with Triage? Follow us for updates and support.</p>
             <SocialLinks />
           </Section>
