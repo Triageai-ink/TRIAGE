@@ -29,10 +29,12 @@ interface CopyButtonProps {
   text: string;
   /** What is being copied, for screen readers, e.g. "API key". */
   label?: string;
+  /** What the button says once it has copied. */
+  copiedText?: string;
   className?: string;
 }
 
-export default function CopyButton({ text, label = "code", className = "" }: CopyButtonProps) {
+export default function CopyButton({ text, label = "code", copiedText = "Copied", className = "" }: CopyButtonProps) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -51,7 +53,7 @@ export default function CopyButton({ text, label = "code", className = "" }: Cop
       onClick={onClick}
       aria-label={state === "idle" ? `Copy ${label}` : undefined}
     >
-      <span aria-live="polite">{state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : "Copy"}</span>
+      <span aria-live="polite">{state === "copied" ? copiedText : state === "failed" ? "Copy failed" : "Copy"}</span>
     </button>
   );
 }

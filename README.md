@@ -131,5 +131,6 @@ Users pay per key; there is no account balance. A key costs the per-1M-token pri
 - `src/lib/platforms.ts`: the setup guides. `src/lib/payments.ts`: key prices, fee and payment rules. `src/server/key-price.ts`: pricing a key from the live catalogue. `src/lib/usdc-checkout.ts`: the browser side of checkout. `src/server/usdc.ts`: checking a payment on Base.
 - `src/lib/wallet-list.ts`, `src/components/wallet/wallet-logos.ts`: the wallets in the connect dialog, their install links and logos (from RainbowKit, MIT).
 - `src/components/SiteNav.tsx`, `SiteFooter.tsx`, `PageShell.tsx`, `Landing.tsx`: shared nav and footer, inner-page frame, landing page.
-- `src/lib/social.ts`: the official X account and GitHub repository, and an optional `telegram` address. Set it and its link appears in the footer and docs.
+- `src/components/TokenAddress.tsx`: the official $TRIAGE contract address with a copy button and explorer link, on the home page, in the footer and in the docs.
+- `src/lib/social.ts`: the official X account, GitHub repository and $TRIAGE contract address, and an optional `telegram` address. Set it and its link appears in the footer and docs.
 - `public/assets/img/`: logo mark, wordmark, main background.

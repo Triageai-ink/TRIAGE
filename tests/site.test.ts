@@ -8,6 +8,7 @@ import IntegrationsPage from "@/app/integrations/page";
 import HomePage from "@/app/page";
 import RouterPage from "@/app/router/page";
 import SocialLinks from "@/components/SocialLinks";
+import TokenAddress from "@/components/TokenAddress";
 import WalletList from "@/components/wallet/WalletList";
 import WalletProvider from "@/components/wallet/WalletProvider";
 import { WALLET_LOGOS } from "@/components/wallet/wallet-logos";
@@ -28,13 +29,13 @@ const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&amp;/
 const PAGES: [string, () => ReactElement][] = [["/", HomePage], ["/router", RouterPage], ["/integrations", IntegrationsPage], ["/docs", DocsPage]];
 
 describe("every page", () => {
-  it.each(PAGES)("%s has the nav in order, no $TRIAGE outside the flywheel, no slang and no dead links", (path, Page) => {
+  it.each(PAGES)("%s has the nav in order, no $TRIAGE outside the flywheel and contract address, no slang and no dead links", (path, Page) => {
     const out = page(path, Page);
     const primary = out.match(/<nav class="nav__links".*?<\/nav>/)![0];
     expect(text(primary).trim()).toBe("Home Router Integrations Docs Coming Soon");
     expect(out.indexOf("Connect Wallet", out.indexOf(primary))).toBeGreaterThan(0);
-    // Only the docs' Triage Flywheel section names the token
-    expect(out.replace(/<section id="flywheel".*?<\/section>/, "")).not.toContain("$TRIAGE ");
+    // Only the docs' Triage Flywheel section and the official contract address name the token
+    expect(out.replace(/<section id="flywheel".*?<\/section>/, "").replaceAll('<span class="ca__label">$TRIAGE · Robinhood Chain</span>', "")).not.toContain("$TRIAGE ");
     expect(text(out)).not.toMatch(/\bdevs?\b|playground/i);
 
     const routes = new Set(PAGES.map(([p]) => p));
@@ -162,11 +163,12 @@ describe("official links", () => {
   const X_LINK = /<a class="social__link" href="https:\/\/x\.com\/triage__1" target="_blank" rel="noopener noreferrer"[^>]*>.*?<\/a>/g;
   const GITHUB_LINK = /<a class="social__link" href="https:\/\/github\.com\/triageai-ink\/TRIAGE" target="_blank" rel="noopener noreferrer"[^>]*><svg.*?<\/svg>GitHub<\/a>/g;
 
-  it.each(PAGES)("%s has one footer with the logo, the X account and the GitHub repository", (path, Page) => {
+  it.each(PAGES)("%s has one footer with the logo, the X account, the GitHub repository and the contract address", (path, Page) => {
     const footers = page(path, Page).match(/<footer.*?<\/footer>/g)!;
     expect(footers).toHaveLength(1);
     expect(footers[0]).toContain('alt="TRIAGE"');
-    expect(footers[0].match(/<a /g)).toHaveLength(2);
+    expect(footers[0].match(/<a /g)).toHaveLength(3);
+    expect(footers[0]).toContain(html(createElement(TokenAddress, { variant: "compact" })));
     expect(text(footers[0].match(X_LINK)![0]).trim()).toBe("@triage__1");
     expect(footers[0].match(GITHUB_LINK)).toHaveLength(1);
   });
@@ -188,6 +190,33 @@ describe("official links", () => {
     expect(text(out).trim()).toBe("@triage__1 Telegram GitHub");
     expect(out).toContain('href="https://t.me/example"');
     expect(out).toContain('href="https://github.com/example"');
+  });
+});
+
+describe("the official $TRIAGE contract address", () => {
+  const CA = "0x0a5b0b1c83841a0dcc91a812b2aeb57472ab0a91";
+  const EXPLORER = `href="https://robinhoodchain.blockscout.com/address/${CA}" target="_blank" rel="noopener noreferrer"`;
+
+  it("is the live contract on Robinhood Chain", () => {
+    expect(SOCIAL).toMatchObject({
+      tokenContractAddress: CA,
+      tokenChain: "Robinhood Chain",
+      tokenExplorerUrl: `https://robinhoodchain.blockscout.com/address/${CA}`,
+    });
+  });
+
+  it("is shortened on the home page, right under the cards", () => {
+    const strip = html(createElement(TokenAddress));
+    expect(text(strip).trim()).toBe("$TRIAGE · Robinhood Chain 0x0a5b…0a91 Copy Explorer ↗");
+    expect(strip).toContain(EXPLORER);
+    expect(page("/", HomePage)).toContain(`</ul></section>${strip}</main>`);
+  });
+
+  it("is written out in full in the docs' official links", () => {
+    const full = html(createElement(TokenAddress, { variant: "full" }));
+    expect(text(full)).toContain(` ${CA} `);
+    expect(full).toContain(EXPLORER);
+    expect(page("/docs", DocsPage).match(/<section id="community".*?<\/section>/)![0]).toContain(full);
   });
 });
 

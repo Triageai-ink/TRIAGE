@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import SiteFooter from "./SiteFooter";
 import SiteNav from "./SiteNav";
+import TokenAddress from "./TokenAddress";
 import FeatureCards from "./home/FeatureCards";
 
 type Screen = "intro" | "welcome" | "main";
@@ -118,6 +119,7 @@ export default function Landing() {
         <SiteNav onHome={() => show("welcome", true)} />
         <main className="content hm">
           <FeatureCards />
+          <TokenAddress />
         </main>
         <SiteFooter />
       </section>

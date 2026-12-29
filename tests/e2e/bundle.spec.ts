@@ -11,8 +11,8 @@ const PLACEHOLDERS: [string, RegExp][] = [
   ["the old sample recipient", /7f3a9c21/i],
 ];
 
-/** Phase 2 and demo code that must never reach a browser. */
-const LEFTOVERS = /simulated|sandbox|not deployed|deployed yet|TRIAGE_(TOKEN|MCP)_|x402|MCP Server|demo wallet|\$TRIAGE(?!_API_KEY)/i;
+/** Phase 2 and demo code that must never reach a browser. $TRIAGE may only appear as the official contract's "$TRIAGE · Robinhood Chain" label. */
+const LEFTOVERS = /simulated|sandbox|not deployed|deployed yet|TRIAGE_(TOKEN|MCP)_|x402|MCP Server|demo wallet|\$TRIAGE(?!_API_KEY| (?:·|\\xb7|\\u00b7) )/i;
 
 test("the browser code and pages have no Phase 2 or demo leftovers", () => {
   const read = (dir: string, ext: RegExp) =>

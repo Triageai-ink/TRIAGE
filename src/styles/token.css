@@ -1,0 +1,39 @@
+/* ===== Official $TRIAGE contract address =====
+   One monospace line on dark violet glass. The copy button is .ig-copy from integrations.css. */
+
+.ca {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+}
+.ca__label { color: var(--muted); font-size: 12px; }
+.ca__address { color: var(--text); font-family: inherit; font-size: inherit; }
+a.ca__address { text-decoration: underline; text-decoration-color: rgba(154, 107, 255, .45); text-underline-offset: 4px; transition: color .2s; }
+.ca__explorer { color: var(--violet-bright); font-size: 12px; text-decoration: none; transition: color .2s; }
+a.ca__address:hover, .ca__explorer:hover, .ca__explorer:focus-visible { color: #cdb8ff; }
+.ca a:focus-visible { border-radius: 4px; outline: 2px solid var(--violet-bright); outline-offset: 3px; }
+.ca__copy { min-width: 82px; font-family: inherit; } /* fits "Copied ✓", so nothing moves */
+
+/* home and docs: the glass surface */
+.ca--strip, .ca--full {
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border: 1px solid rgba(154, 107, 255, .24);
+  border-radius: 12px;
+  background: rgba(19, 13, 36, .78); /* #130D24 */
+  -webkit-backdrop-filter: blur(14px);
+          backdrop-filter: blur(14px);
+}
+.ca--strip { align-self: center; justify-content: center; max-width: 100%; margin-top: -12px; } /* 20px under the cards */
+.ca--full { display: grid; grid-template-columns: minmax(0, auto) auto; width: fit-content; max-width: 100%; }
+.ca--full .ca__label { grid-column: 1 / -1; }
+.ca--full .ca__address { min-width: 0; overflow-wrap: anywhere; line-height: 1.6; }
+
+.ca--compact { gap: 10px; min-height: 44px; }
+
+@media (max-width: 600px) {
+  .ca--strip .ca__label { flex-basis: 100%; text-align: center; }
+}

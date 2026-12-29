@@ -22,6 +22,7 @@
 .footer__brand { display: flex; align-items: center; gap: 10px; }
 .footer__mark { width: 30px; }
 .footer__wordmark { width: 84px; }
+.footer__links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 24px; }
 
 /* Leaves room for the footer, so short pages still fit one screen: 80px nav + 73px footer */
 .content:has(+ .footer) { min-height: calc(100% - 153px); }
