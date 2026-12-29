@@ -105,12 +105,15 @@ curl ${API_BASE_URL}/chat/completions \\
   }
 }
 
+/** Strict mode as a curl flag: only the model asked for is tried. */
+export const STRICT_CURL_FLAG = '-H "X-Triage-Fallback: false"';
+
 /** A ready-to-run request with a new key filled in, to check that it works. */
 export function testCurl(secret: string): string {
   return `curl ${API_BASE_URL}/chat/completions \\
   -H "Authorization: Bearer ${secret}" \\
   -H "Content-Type: application/json" \\
-  -d '{"model": "${ROUTER_MODEL}", "messages": [{"role": "user", "content": "Say hello in one sentence."}]}'`;
+  -d '{"model": "auto", "messages": [{"role": "user", "content": "Say hello in one sentence."}]}'`;
 }
 
 /* ------------------------------------------------------------------ */

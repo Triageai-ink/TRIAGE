@@ -87,6 +87,8 @@ test("one click makes a free key while paid models are selected, with a test com
   const command = reveal.locator("pre");
   await expect(command).toContainText("https://www.triageai.ink/api/v1/chat/completions");
   await expect(command).toContainText(`Authorization: Bearer ${secret}`);
+  await expect(command).toContainText('"model": "auto"');
+  await expect(reveal.locator(".ig-reveal__note")).toContainText('-H "X-Triage-Fallback: false"');
   await expect(reveal.getByRole("button", { name: "Copy test command" })).toBeVisible();
 
   expect(sent).toHaveLength(1);

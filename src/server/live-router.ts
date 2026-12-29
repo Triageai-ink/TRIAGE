@@ -169,6 +169,8 @@ interface TryResult<T> {
   backups: Target[];
   /** The first choice, if another model answered. */
   failed?: Target;
+  /** Why the first choice failed, if another model answered. */
+  failure?: ProviderError;
   onFreeModels: boolean;
 }
 
@@ -181,6 +183,7 @@ export async function tryTargets<T>(
   const deadline = Date.now() + totalTimeoutMs;
   const firstChoice = targets[0];
   let onFreeModels = false;
+  let firstError: ProviderError | undefined;
   let lastError = new ProviderError("unavailable");
 
   for (let i = 0; i < targets.length; i++) {
@@ -194,10 +197,12 @@ export async function tryTargets<T>(
         target,
         backups: targets.slice(i + 1),
         failed: target === firstChoice ? undefined : firstChoice,
+        failure: firstError,
         onFreeModels,
       };
     } catch (err) {
       if (!(err instanceof ProviderError)) throw err;
+      firstError ??= err;
       lastError = err;
       // Only our own key's failures are logged, and never the prompt.
       if (!ownKey) console.warn(`Live model failed: ${target.apiName} (${err.kind}${err.status ? `, HTTP ${err.status}` : ""})`);

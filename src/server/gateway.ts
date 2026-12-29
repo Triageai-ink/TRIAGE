@@ -24,6 +24,8 @@ export interface GatewayRoute {
   tier: ComplexityTierId;
   /** True when only free models run, and any of them may stand in for another. */
   cascade: boolean;
+  /** True when the caller turned fallback off: there is one target, and its error is the answer. */
+  strict: boolean;
   /** Models to try, best first. Outside a cascade, a model asked for by name is never swapped for another. */
   targets: Target[];
 }
@@ -60,8 +62,10 @@ async function freeCascade(catalogue: Catalogue, first: string[], needs: Request
  * without either use the prompt-by-prompt router and `policyId`.
  *
  * With `freeOnly`, or when a ":free" model is asked for, the request cascades
- * over free models. `freeOnly` refuses a paid model asked for by name: there are
- * no targets then.
+ * over free models, starting with the one asked for. `freeOnly` refuses a paid
+ * model asked for by name: there are no targets then.
+ *
+ * With `strict`, only the first choice is kept.
  */
 export async function planRoute(
   model: string,
@@ -69,7 +73,20 @@ export async function planRoute(
   policyId: string,
   saved: KeyStack,
   freeOnly = false,
+  strict = false,
 ): Promise<GatewayRoute> {
+  const route = await planTargets(model, needs, policyId, saved, freeOnly);
+  if (!strict) return { ...route, strict };
+  return { ...route, strict, auto: route.auto && isAutoModel(model), targets: route.targets.slice(0, 1) };
+}
+
+async function planTargets(
+  model: string,
+  needs: Omit<RequestNeeds, "tier">,
+  policyId: string,
+  saved: KeyStack,
+  freeOnly: boolean,
+): Promise<Omit<GatewayRoute, "strict">> {
   const key: KeyStack = freeOnly ? { ...saved, filters: [...saved.filters, "free"] } : saved;
   const decision = simulateRoute(
     { prompt: needs.prompt, policyId, payWithTriage: false, simulateFailover: false },
@@ -79,26 +96,27 @@ export async function planRoute(
   const catalogue = await getCatalogue();
   const all = { ...needs, tier };
   const isFree = (id: string) => id === FREE_ROUTER || isFreeModel(catalogue, id);
-  const cascade = async (first: string[]): Promise<GatewayRoute> => ({
+  const cascade = async (first: string[]): Promise<Omit<GatewayRoute, "strict">> => ({
     auto: true,
     stack: false,
     cascade: true,
     tier,
-    targets: await freeCascade(catalogue, first.filter(isFree), all),
+    targets: await freeCascade(catalogue, first, all),
   });
 
   if (!isAutoModel(model)) {
-    // A ":free" model that's no longer offered is skipped, and the others answer.
-    if (isFreeId(model) || (freeOnly && isFree(model))) return cascade([model]);
+    // A ":free" model that isn't listed is still tried first: it costs nothing, and its error is the reason given for the fallback.
+    const unlisted = !catalogue.models.some((m) => m.id === model);
+    if (isFree(model) ? freeOnly || isFreeId(model) : unlisted && isFreeId(model)) return cascade([model]);
     return { auto: false, stack: false, cascade: false, tier, targets: freeOnly ? [] : [asTarget(model)] };
   }
 
   if (key.routingMode === "preselected" && key.selectedModels.length) {
     const ids = orderStack(catalogue, key.selectedModels, key, all);
-    return freeOnly ? cascade(ids) : { auto: false, stack: true, cascade: false, tier, targets: ids.map(asTarget) };
+    return freeOnly ? cascade(ids.filter(isFree)) : { auto: false, stack: true, cascade: false, tier, targets: ids.map(asTarget) };
   }
   const picks = key.job || key.filters.length ? autoPicks(catalogue, key, all) : [];
-  if (freeOnly) return cascade(picks.filter((id) => id !== FREE_ROUTER));
+  if (freeOnly) return cascade(picks.filter((id) => id !== FREE_ROUTER && isFree(id)));
   const targets = picks.length ? picks.map(asTarget) : routerPicks(decision, "openrouter");
   return { auto: true, stack: false, cascade: false, tier, targets: targets.slice(0, MAX_ATTEMPTS) };
 }
@@ -106,6 +124,8 @@ export async function planRoute(
 export interface GatewayResult {
   answer: CompletionAnswer;
   routedModel: string;
+  /** Why the first choice failed, if a backup answered. */
+  fallbackReason: string | null;
   promptTokens: number;
   completionTokens: number;
   costUsd: number;
@@ -130,6 +150,26 @@ function isUnusable({ choices: [{ message, finish_reason }] }: CompletionAnswer)
   if (finish_reason === "error") return true;
   if (finish_reason === "length" || message.content?.trim() || message.tool_calls?.length) return false;
   return !message.refusal && !message.images && !message.audio;
+}
+
+/** Why a model was passed over, for the X-Triage-Fallback-Reason header. */
+function reasonFor({ kind, status }: ProviderError): string {
+  switch (kind) {
+    case "rate_limited":
+      return "upstream_429_rate_limited";
+    case "timeout":
+      return "upstream_timeout";
+    case "no_credit":
+      return "upstream_402_no_credit";
+    case "bad_key":
+      return "upstream_401_bad_key";
+    case "no_answer":
+      return "upstream_no_answer";
+    case "unavailable":
+      if (!status) return "upstream_unreachable";
+      if (status >= 500) return "upstream_5xx";
+      return status === 404 ? "upstream_404_model_not_found" : `upstream_${status}`;
+  }
 }
 
 /** Throws ProviderError or DailyCapError. */
@@ -166,15 +206,15 @@ export async function runGateway(run: GatewayRun): Promise<GatewayResult> {
   // If the caller hangs up, a hosted request still finishes, so that its cost is counted.
   const signal = byokKey ? run.signal : new AbortController().signal;
 
-  const { result: answer, target } = await tryTargets(
+  const { result: answer, target, failure } = await tryTargets(
     route.targets,
     {
       ownKey: !!byokKey,
-      freeFallback: route.auto && !route.cascade && !byokKey,
+      freeFallback: route.auto && !route.cascade && !route.strict && !byokKey,
       signal,
       skipUnaffordable: route.stack || route.cascade,
-      totalTimeoutMs: route.cascade ? FREE_TOTAL_TIMEOUT_MS : TOTAL_TIMEOUT_MS,
-      attemptTimeoutMs: (t) => (route.cascade ? FREE_ATTEMPT_TIMEOUT_MS : route.targets.length === 1 && !route.auto ? TOTAL_TIMEOUT_MS : makes(t).length ? MEDIA_TIMEOUT_MS : ATTEMPT_TIMEOUT_MS),
+      totalTimeoutMs: route.cascade && !route.strict ? FREE_TOTAL_TIMEOUT_MS : TOTAL_TIMEOUT_MS,
+      attemptTimeoutMs: (t) => (route.strict ? TOTAL_TIMEOUT_MS : route.cascade ? FREE_ATTEMPT_TIMEOUT_MS : route.targets.length === 1 && !route.auto ? TOTAL_TIMEOUT_MS : makes(t).length ? MEDIA_TIMEOUT_MS : ATTEMPT_TIMEOUT_MS),
     },
     async (t, timeoutMs) => {
       const answer = await callOpenRouterChat(key, bodyFor(t), signal, timeoutMs);
@@ -187,7 +227,7 @@ export async function runGateway(run: GatewayRun): Promise<GatewayResult> {
   const completionTokens =
     answer.usage?.completion_tokens ?? Math.ceil(JSON.stringify(answer.choices[0].message).length / 4);
   const { costUsd, savingsPct } = await price(target, promptTokens, completionTokens, answer.usage?.cost);
-  return { answer, routedModel: answer.model || target.apiName, promptTokens, completionTokens, costUsd, savingsPct };
+  return { answer, routedModel: answer.model || target.apiName, fallbackReason: failure ? reasonFor(failure) : null, promptTokens, completionTokens, costUsd, savingsPct };
 }
 
 async function price(target: Target, input: number, output: number, charged: number | null | undefined) {

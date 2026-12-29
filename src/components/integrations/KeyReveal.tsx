@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { testCurl } from "@/lib/integrations";
+import { STRICT_CURL_FLAG, testCurl } from "@/lib/integrations";
 import CodeBlock from "./CodeBlock";
 import CopyButton from "./CopyButton";
 
@@ -30,6 +30,10 @@ export default function KeyReveal({ secret, name, onDismiss }: KeyRevealProps) {
         </div>
         <p className="ig-reveal__try">Test it now: paste this into your terminal.</p>
         <CodeBlock title="Terminal" code={testCurl(secret)} copyLabel="test command" className="ig-code--wrap" />
+        <p className="ig-reveal__note">
+          <code className="ig-inline">auto</code> picks a model for you. To pin a single model, put its id there instead and add{" "}
+          <code className="ig-inline">{STRICT_CURL_FLAG}</code>, so no other model can answer.
+        </p>
         <button type="button" className="lb-btn-ghost ig-reveal__done" onClick={onDismiss}>
           I’ve saved it, dismiss
         </button>

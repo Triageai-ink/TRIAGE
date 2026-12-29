@@ -76,6 +76,8 @@ One `trg_sk_...` key, created on `/router`, works with any OpenAI SDK at `https:
 
 - **Model**: `triage/auto`, `auto` or none uses what is saved with the key. Any OpenRouter id runs exactly that model, with no backup, unless it ends in `:free`.
 - **Free models**: a `:free` id, or any request on a free key, moves on to other free models if one is busy, down, retired or silent for 8 seconds: up to 6 more, the last being `openrouter/free`, within 25 seconds in total. This also goes beyond a free key's own stack. The model that answered is in `model`, `X-Triage-Model` and the usage log.
+- **Fallback transparency**: every 200 has `X-Triage-Requested-Model`, `X-Triage-Model` and `X-Triage-Fallback` (`true` or `false`), plus `X-Triage-Fallback-Reason` after a fallback (`upstream_429_rate_limited`, `upstream_timeout`, `upstream_5xx`, …). The body repeats them in `triage: { requested_model, routed_model, fallback, reason }`; with `stream: true` it is in every chunk. `fallback` is always `false` for `auto` and `triage/auto`.
+- **Strict mode**: `X-Triage-Fallback: false`, or `"fallback": false` in the body, tries only the first choice and returns its error.
 - **Auto Route** keys (`routingMode: "auto"`) pick from the whole catalogue using the key's saved job and priorities. If the server's OpenRouter credit runs out, a free model answers.
 - **Preselected Stack** keys (`routingMode: "preselected"`, 1 to 10 `selectedModels`) only ever use those models (except on a free key): the best one for the prompt first, then the next if it fails.
 - **`X-Triage-Policy`** (`lowest-cost | balanced | max-security`) only applies to keys saved without a job, priorities or models.
