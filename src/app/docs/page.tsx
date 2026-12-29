@@ -4,6 +4,7 @@ import { Suspense, type ReactNode } from "react";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import SocialLinks from "@/components/SocialLinks";
+import TokenAddress from "@/components/TokenAddress";
 import DocsNav, { type DocsLink } from "@/components/docs/DocsNav";
 import CodeBlock from "@/components/integrations/CodeBlock";
 import { API_BASE_URL, EXAMPLE_MODEL, ROUTER_MODEL } from "@/lib/integrations";
@@ -434,6 +435,8 @@ export default function DocsPage() {
           <Section index={7}>
             <p>Building with Triage? Follow us for updates and support.</p>
             <SocialLinks />
+            <h3>Official Contract Address</h3>
+            <TokenAddress variant="full" />
           </Section>
         </div>
       </div>

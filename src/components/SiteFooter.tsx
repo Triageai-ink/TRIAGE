@@ -1,7 +1,8 @@
 /* eslint-disable @next/next/no-img-element */
 import SocialLinks from "./SocialLinks";
+import TokenAddress from "./TokenAddress";
 
-/** The logo and official accounts, at the bottom of every page. */
+/** The logo, official accounts and token contract, at the bottom of every page. */
 export default function SiteFooter() {
   return (
     <footer className="footer">
@@ -10,7 +11,10 @@ export default function SiteFooter() {
           <img className="footer__mark" src="/assets/img/triage-mark.png" alt="" />
           <img className="footer__wordmark" src="/assets/img/triage-wordmark.png" alt="TRIAGE" />
         </div>
-        <SocialLinks />
+        <div className="footer__links">
+          <SocialLinks />
+          <TokenAddress variant="compact" />
+        </div>
       </div>
     </footer>
   );

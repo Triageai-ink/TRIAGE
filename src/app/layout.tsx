@@ -9,6 +9,7 @@ import "@/styles/wallet.css";
 import "@/styles/home.css";
 import "@/styles/docs.css";
 import "@/styles/footer.css";
+import "@/styles/token.css";
 import WalletProvider from "@/components/wallet/WalletProvider";
 import { SITE_URL } from "@/lib/integrations";
 
