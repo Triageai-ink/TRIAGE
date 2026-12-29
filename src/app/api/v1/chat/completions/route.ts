@@ -6,13 +6,16 @@
  * its chosen models ("preselected"), or the best ones for its job and filters
  * ("auto"). Any OpenRouter id, e.g. "openai/gpt-4o-mini", runs exactly that model.
  * Free models are the exception: a ":free" id, and anything on a free key, moves
- * on to other free models if the first one fails.
+ * on to other free models if the first one fails. Every answer says which model
+ * was asked for, which one answered and why, in X-Triage-* headers and `triage`.
  *
  * Error messages never name the upstream provider.
  *
  * Optional headers:
  *   X-Triage-Policy    lowest-cost | balanced | max-security. Only for keys saved
  *                      without a job, filters or chosen models
+ *   X-Triage-Fallback  "false" is strict mode: only the first choice is tried, and
+ *                      its error is returned. Same as "fallback": false in the body
  *   X-OpenRouter-Key   run on the user's own OpenRouter key. It is never stored
  *                      or logged, no usage log is written, and the request
  *                      costs the Triage key nothing.
@@ -27,7 +30,7 @@ import { API_KEY_RE, ROUTER_MODEL, type ApiKeyRecord, type PolicyHeaderValue } f
 import { countInMemory, countShared, type Count } from "@/server/counters";
 import { DailyCapError } from "@/server/daily-cap";
 import { db } from "@/server/db";
-import { planRoute, runGateway, type GatewayResult, type GatewayRoute } from "@/server/gateway";
+import { isAutoModel, planRoute, runGateway, type GatewayResult, type GatewayRoute } from "@/server/gateway";
 import { CORS_HEADERS, openAiError } from "@/server/openai-errors";
 import { ProviderError, type CompletionAnswer } from "@/server/providers";
 import { findSecret, SECRET_MESSAGES } from "@/server/secret-shield";
@@ -67,6 +70,8 @@ const requestSchema = z.object({
     .regex(/^(auto|~?[\w.-]+\/[\w.-]+(:[\w.-]+)?)?$/, `Use "${ROUTER_MODEL}" or a full id from GET /api/v1/models, e.g. "openai/gpt-4o-mini".`)
     .nullish(),
   messages: z.array(message).min(1, "Send at least one message."),
+  /** Triage's own: false turns fallback off. Not sent on. */
+  fallback: z.boolean().nullish(),
   max_tokens: maxTokens,
   max_completion_tokens: maxTokens,
   stream: z.boolean().nullish(),
@@ -110,7 +115,22 @@ function allStrings(value: unknown): string[] {
 /* Response                                                            */
 /* ------------------------------------------------------------------ */
 
-function completion(result: GatewayResult) {
+/** How the request was routed, in the answer's body. */
+interface Routing {
+  requested_model: string;
+  routed_model: string;
+  /** True only if the model asked for by name failed and another one answered. */
+  fallback: boolean;
+  reason: string | null;
+}
+
+function routingOf(requested: string, result: GatewayResult): Routing {
+  // With "auto" no model was asked for, so none was replaced.
+  const reason = isAutoModel(requested) ? null : result.fallbackReason;
+  return { requested_model: requested, routed_model: result.routedModel, fallback: reason !== null, reason };
+}
+
+function completion(result: GatewayResult, triage: Routing) {
   const { answer, promptTokens, completionTokens } = result;
   return {
     id: `chatcmpl-${crypto.randomUUID().replace(/-/g, "")}`,
@@ -128,6 +148,7 @@ function completion(result: GatewayResult) {
       completion_tokens: completionTokens,
       total_tokens: promptTokens + completionTokens,
     },
+    triage,
   };
 }
 
@@ -155,7 +176,7 @@ function eventStream(body: ReturnType<typeof completion>, includeUsage: boolean)
 
 const storageDown = () => openAiError(503, "storage_unavailable", "API keys can't be checked right now. Try again in a minute.");
 
-function failure(err: unknown, own: boolean, { auto, stack, cascade }: GatewayRoute) {
+function failure(err: unknown, own: boolean, { auto, stack, cascade, strict }: GatewayRoute) {
   if (err instanceof DailyCapError) {
     const res =
       err.kind === "reached"
@@ -176,7 +197,7 @@ function failure(err: unknown, own: boolean, { auto, stack, cascade }: GatewayRo
         ? openAiError(402, "byok_no_credit", "Your upstream model provider account is out of credit.")
         : openAiError(502, "provider_no_credit", stack ? "The server is out of credit for the models saved with this key. Add a free model to it on the Router page, or use your own upstream model provider key (see the docs)." : `The server is out of credit for this model. Try "${ROUTER_MODEL}", or use your own upstream model provider key (see the docs).`);
     case "rate_limited":
-      return openAiError(429, "provider_rate_limited", cascade ? "Every free model is busy right now. Try again in a minute." : "The model is busy or its rate limit was reached. Try again in a minute.");
+      return openAiError(429, "provider_rate_limited", cascade && !strict ? "Every free model is busy right now. Try again in a minute." : "The model is busy or its rate limit was reached. Try again in a minute.");
     case "timeout":
       return openAiError(504, "provider_timeout", "The model took too long to answer. Try again, or use a shorter prompt.");
     case "no_answer":
@@ -247,7 +268,7 @@ async function handle(req: Request, key: ApiKeyRecord): Promise<NextResponse> {
     const param = issue.path.join(".") || null;
     return openAiError(400, "invalid_request", param ? `${param}: ${issue.message}` : issue.message, param);
   }
-  const { model: asked, messages, max_tokens, max_completion_tokens, stream, stream_options, n: _n, ...options } = parsed.data;
+  const { model: asked, messages, max_tokens, max_completion_tokens, stream, stream_options, n: _n, fallback, ...options } = parsed.data;
   const model = asked || ROUTER_MODEL;
   // Some models reject a null where they accept a missing field.
   const settings = Object.fromEntries(Object.entries(options).filter(([, v]) => v != null));
@@ -262,6 +283,11 @@ async function handle(req: Request, key: ApiKeyRecord): Promise<NextResponse> {
   if (!Object.hasOwn(POLICIES, policy)) {
     return openAiError(400, "invalid_policy", `X-Triage-Policy must be one of: ${Object.keys(POLICIES).join(", ")}.`);
   }
+  const fallbackHeader = req.headers.get("x-triage-fallback")?.trim().toLowerCase();
+  if (fallbackHeader && fallbackHeader !== "true" && fallbackHeader !== "false") {
+    return openAiError(400, "invalid_fallback", "X-Triage-Fallback must be true or false.");
+  }
+  const strict = fallbackHeader === "false" || fallback === false;
   const byokKey = req.headers.get("x-openrouter-key")?.trim() || undefined;
   if (byokKey && !/^sk-or-[\x21-\x7e]{4,512}$/.test(byokKey)) {
     return openAiError(400, "invalid_openrouter_key", "Your own upstream model provider key isn't valid. It must start with sk-or-.");
@@ -285,7 +311,7 @@ async function handle(req: Request, key: ApiKeyRecord): Promise<NextResponse> {
   };
   // On the user's own OpenRouter key they pay for the model themselves, so any will do.
   const freeOnly = key.spendCapUsd === 0 && !byokKey;
-  const route = await planRoute(model, needs, POLICIES[policy as PolicyHeaderValue], key, freeOnly);
+  const route = await planRoute(model, needs, POLICIES[policy as PolicyHeaderValue], key, freeOnly, strict);
   if (!route.targets.length) {
     return openAiError(402, "free_key_only", "This is a free key, so it only runs free models. Create a paid key on the Router page, or use your own upstream model provider key (see the docs).", "model");
   }
@@ -327,14 +353,18 @@ async function handle(req: Request, key: ApiKeyRecord): Promise<NextResponse> {
   }
   await save("success", result);
 
+  const routing = routingOf(model, result);
   const headers = {
     ...CORS_HEADERS,
+    "x-triage-requested-model": routing.requested_model,
     "x-triage-model": result.routedModel,
     "x-triage-routed-model": result.routedModel,
+    "x-triage-fallback": String(routing.fallback),
+    ...(routing.reason ? { "x-triage-fallback-reason": routing.reason } : {}),
     "x-triage-tier": route.tier,
     "x-triage-savings-percent": String(result.savingsPct),
   };
-  const body = completion(result);
+  const body = completion(result, routing);
   if (!stream) return NextResponse.json(body, { headers });
   return new NextResponse(eventStream(body, !!stream_options?.include_usage), {
     headers: { ...headers, "Content-Type": "text/event-stream; charset=utf-8" },
@@ -351,7 +381,7 @@ export function OPTIONS(req: Request) {
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       // Echoed, because OpenAI's SDK adds several x-stainless-* headers of its own.
       "Access-Control-Allow-Headers":
-        req.headers.get("access-control-request-headers") ?? "Authorization, Content-Type, X-OpenRouter-Key, X-Triage-Policy",
+        req.headers.get("access-control-request-headers") ?? "Authorization, Content-Type, X-OpenRouter-Key, X-Triage-Policy, X-Triage-Fallback",
       "Access-Control-Max-Age": "86400",
       Vary: "Access-Control-Request-Headers",
     },

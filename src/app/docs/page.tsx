@@ -47,7 +47,13 @@ const RESPONSE = `{
   "choices": [
     { "index": 0, "message": { "role": "assistant", "content": "..." }, "finish_reason": "stop" }
   ],
-  "usage": { "prompt_tokens": 14, "completion_tokens": 22, "total_tokens": 36 }
+  "usage": { "prompt_tokens": 14, "completion_tokens": 22, "total_tokens": 36 },
+  "triage": {
+    "requested_model": "${ROUTER_MODEL}",
+    "routed_model": "${EXAMPLE_MODEL}",
+    "fallback": false,
+    "reason": null
+  }
 }`;
 
 const ERROR = `{
@@ -172,7 +178,8 @@ export default function DocsPage() {
             <p>
               If a model is busy, down or too slow, Triage moves to the next one in the same request. Asking for one model by name
               turns this off: only that model is tried. Free models are the exception: if one is unavailable, another free model
-              answers.
+              answers. Every response says which model answered and why, and{" "}
+              <a href="#strict-mode">strict mode</a> turns failover off completely.
             </p>
           </Section>
 
@@ -204,18 +211,30 @@ export default function DocsPage() {
                   <C key="c">X-Triage-Policy</C>,
                   <>Optional: <C>lowest-cost</C>, <C>balanced</C> or <C>max-security</C>. Only for keys saved without a job, priorities or models.</>,
                 ],
+                [<C key="d">X-Triage-Fallback</C>, <>Optional: <C>false</C> turns on strict mode, described below.</>],
               ]}
             />
             <h3>Response headers</h3>
             <Rows
               head={["Header", "Meaning"]}
               rows={[
-                [<C key="a">x-triage-model</C>, <>The model that answered. Also sent as <C>x-triage-routed-model</C>.</>],
+                [<C key="r">X-Triage-Requested-Model</C>, "The model id you asked for."],
+                [<C key="a">X-Triage-Model</C>, <>The model that answered. Also sent as <C>x-triage-routed-model</C>.</>],
+                [<C key="f">X-Triage-Fallback</C>, <><C>true</C> if the model you asked for failed and a backup answered. <C>false</C> if it answered itself, or you asked for <C>auto</C>.</>],
+                [<C key="w">X-Triage-Fallback-Reason</C>, <>Only sent with a fallback: why your model failed, e.g. <C>upstream_429_rate_limited</C>, <C>upstream_timeout</C> or <C>upstream_5xx</C>.</>],
                 [<C key="b">x-triage-tier</C>, "How complex the prompt was judged to be."],
                 [<C key="c">x-triage-savings-percent</C>, "Estimated saving against a top-tier model."],
                 [<C key="d">x-ratelimit-remaining-requests</C>, "Requests this key has left in the current minute."],
               ]}
             />
+            <p>
+              The same routing details are in the <C>triage</C> object of every response body.
+            </p>
+            <h3 id="strict-mode">Strict mode</h3>
+            <p>
+              Send the header <C>X-Triage-Fallback: false</C>, or <C>{'"fallback": false'}</C> in the JSON body, and Triage never
+              switches models. If the model fails, you get its error instead. With <C>auto</C>, only the first pick is tried.
+            </p>
             <h3>Error codes</h3>
             <CodeBlock title="Error format" code={ERROR} copyLabel="error format" />
             <Rows

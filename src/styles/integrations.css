@@ -380,6 +380,7 @@
 
 .ig-reveal.ig-reveal--alone { margin: 0; scroll-margin-top: 100px; }
 .ig-reveal__try { margin: 0 0 8px; color: var(--text); font-size: 14px; font-weight: 500; }
+.ig-reveal__note { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
 .ig-reveal .ig-reveal__done { margin-top: 14px; }
 .ig-keys__sub { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
 .ig-link:disabled { color: var(--muted); text-decoration: none; cursor: default; }

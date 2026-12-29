@@ -259,6 +259,7 @@ describe("POST /chat/completions: routing", () => {
       model: "anthropic/claude-opus-5.6",
       choices: [{ index: 0, message: { role: "assistant", content: "Six." }, logprobs: null, finish_reason: "stop" }],
       usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 },
+      triage: { requested_model: model ?? "triage/auto", routed_model: "anthropic/claude-opus-5.6", fallback: false, reason: null },
     });
     expect(r.headers.get("x-triage-routed-model")).toBe("anthropic/claude-opus-5.6");
     expect(r.headers.get("x-triage-tier")).toBe("critical");

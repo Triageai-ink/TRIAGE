@@ -3,7 +3,10 @@ import { NextResponse } from "next/server";
 
 /** Response headers browser apps may read. */
 const EXPOSED = [
+  "x-triage-requested-model",
   "x-triage-model",
+  "x-triage-fallback",
+  "x-triage-fallback-reason",
   "x-triage-routed-model",
   "x-triage-tier",
   "x-triage-savings-percent",

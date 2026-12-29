@@ -101,10 +101,12 @@ describe("a :free model asked for by name", () => {
     expect(logged).toHaveBeenLastCalledWith(expect.objectContaining({ routedModel: "lab-z/surprise:free", estimatedCostUsd: 0 }));
   });
 
-  it("is skipped when it's no longer offered", async () => {
-    const models = upstream((b) => reply(b.model));
-    expect((await run((await freeKey()).secret, { model: "gone/model:free" })).res.status).toBe(200);
-    expect(models).toEqual(["lab-0/gift:free"]);
+  it("is still tried first when it's no longer offered", async () => {
+    const models = upstream((b) => (b.model === "gone/model:free" ? json({}, 404) : reply(b.model)));
+    const { res } = await run((await freeKey()).secret, { model: "gone/model:free" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-triage-fallback-reason")).toBe("upstream_404_model_not_found");
+    expect(models).toEqual(["gone/model:free", "lab-0/gift:free"]);
   });
 
   it("falls back on the user's own key too, but only to free models", async () => {
@@ -118,6 +120,104 @@ describe("a :free model asked for by name", () => {
     const models = upstream(() => json({}, 401));
     expect((await run((await freeKey()).secret, { model: ASKED })).res.status).toBe(502);
     expect(models).toHaveLength(1);
+  });
+});
+
+/** The routing headers, which must always agree with the body. */
+function routing({ res, body }: Awaited<ReturnType<typeof run>>) {
+  expect(res.status).toBe(200);
+  const h = (name: string) => res.headers.get(`x-triage-${name}`);
+  expect(body.triage).toEqual({
+    requested_model: h("requested-model"),
+    routed_model: h("model"),
+    fallback: h("fallback") === "true",
+    reason: h("fallback-reason"),
+  });
+  expect(h("fallback")).toMatch(/^(true|false)$/);
+  return body.triage;
+}
+
+describe("fallback transparency", () => {
+  it.each([
+    ["upstream_429_rate_limited", () => json({}, 429)],
+    ["upstream_429_rate_limited", () => json({ error: { code: 429, message: "busy" } })],
+    ["upstream_timeout", () => json({}, 504)],
+    ["upstream_5xx", () => json({}, 503)],
+    ["upstream_402_no_credit", () => json({}, 402)],
+    ["upstream_400", () => json({}, 400)],
+    ["upstream_no_answer", () => reply(ASKED, { message: { role: "assistant", content: "" } })],
+    ["upstream_unreachable", () => Promise.reject(new Error("no network"))],
+  ])("gives the reason %s", async (reason, bad) => {
+    // The second model fails in another way: the reason is about the model asked for.
+    upstream((b, n) => (n === 1 ? bad() : n === 2 ? json({}, 418) : reply(b.model)));
+    expect(routing(await run((await freeKey()).secret, { model: ASKED }))).toEqual({ requested_model: ASKED, routed_model: "lab-1/gift:free", fallback: true, reason });
+  });
+
+  it("says so when the model asked for answers, even under a longer name", async () => {
+    upstream((b) => reply(`${b.model}-2026`));
+    expect(routing(await run((await paidKey()).secret, { model: "lab-x/paid" }))).toEqual({ requested_model: "lab-x/paid", routed_model: "lab-x/paid-2026", fallback: false, reason: null });
+  });
+
+  it.each([["auto"], ["triage/auto"], [undefined]])("is never a fallback for model %s", async (model) => {
+    upstream((b, n) => (n === 1 ? json({}, 429) : reply(b.model)));
+    expect(routing(await run((await freeKey()).secret, { model }))).toMatchObject({ requested_model: model ?? "triage/auto", fallback: false, reason: null });
+  });
+
+  it("is in the headers and every chunk of a stream", async () => {
+    upstream((b, n) => (n === 1 ? json({}, 429) : reply(b.model)));
+    const res = await complete(post({ model: ASKED, stream: true, messages: [{ role: "user", content: "Hi" }] }, { Authorization: `Bearer ${(await freeKey()).secret}` }));
+    expect(res.headers.get("x-triage-fallback")).toBe("true");
+    expect(res.headers.get("access-control-expose-headers")).toContain("x-triage-fallback-reason");
+    const chunks = (await res.text()).trim().split("\n\n").slice(0, -1).map((l) => JSON.parse(l.replace("data: ", "")));
+    expect(chunks).toHaveLength(2);
+    for (const c of chunks) expect(c.triage).toMatchObject({ requested_model: ASKED, fallback: true, reason: "upstream_429_rate_limited" });
+  });
+});
+
+describe("strict mode", () => {
+  const STRICT = { "X-Triage-Fallback": "false" };
+
+  it.each([
+    [429, 429, "provider_rate_limited"],
+    [503, 502, "provider_unavailable"],
+    [504, 504, "provider_timeout"],
+    [404, 404, "model_not_found"],
+  ])("returns the model's own error on HTTP %i", async (status, expected, code) => {
+    for (const { secret } of [await freeKey(), await paidKey()]) {
+      for (const [body, headers] of [[{}, STRICT], [{ fallback: false }, {}], [{ fallback: true }, STRICT]] as const) {
+        const models = upstream(() => json({}, status));
+        const r = await run(secret, { model: ASKED, ...body }, headers);
+        expect([r.res.status, r.body.error.code]).toEqual([expected, code]);
+        expect(r.body.error.message).not.toContain("Every free model");
+        expect(models).toEqual([ASKED]);
+      }
+    }
+  });
+
+  it("answers normally when the model works, and keeps the setting to itself", async () => {
+    let sent: Body | undefined;
+    upstream((b) => reply((sent = b).model));
+    expect(routing(await run((await freeKey()).secret, { model: ASKED, fallback: false }))).toEqual({ requested_model: ASKED, routed_model: ASKED, fallback: false, reason: null });
+    expect(sent).not.toHaveProperty("fallback");
+  });
+
+  it.each([429, 402])("tries only the first pick for auto on HTTP %i, on free, paid and stack keys", async (status) => {
+    const stack = await mintKey(wallet("cascade"), { routingMode: "preselected", selectedModels: ["lab-x/paid", "lab-1/gift:free"] });
+    for (const { secret } of [await freeKey(), await paidKey(), stack]) {
+      const models = upstream(() => json({}, status));
+      expect((await run(secret, { model: "auto" }, STRICT)).res.status).toBeGreaterThanOrEqual(400);
+      expect(models).toHaveLength(1);
+    }
+  });
+
+  it("leaves fallback on for true, and refuses anything else", async () => {
+    const { secret } = await freeKey();
+    const models = upstream((b, n) => (n === 1 ? json({}, 429) : reply(b.model)));
+    expect(routing(await run(secret, { model: ASKED }, { "X-Triage-Fallback": "true" })).fallback).toBe(true);
+    expect(models).toHaveLength(2);
+    expect((await run(secret, { model: ASKED }, { "X-Triage-Fallback": "off" })).body.error.code).toBe("invalid_fallback");
+    expect((await run(secret, { model: ASKED, fallback: "false" })).body.error.code).toBe("invalid_request");
+    expect(models).toHaveLength(2);
   });
 });
 

@@ -87,6 +87,8 @@ const outOfCreditBody = z.object({
   ]),
 });
 
+const errorBody = z.object({ error: z.object({ code: z.number().int().min(400).max(599) }) });
+
 export interface ProviderCall {
   provider: ByokProvider;
   key: string;
@@ -248,6 +250,10 @@ export async function callOpenRouterChat(
   const request = { url: CHAT_URLS.openrouter, headers: { Authorization: `Bearer ${key}` }, body: audio ? { ...body, stream: true } : body };
   const { data, status } = await send(request, "openrouter", signal, timeoutMs, audio ? readAudioStream : undefined);
   const answer = completionAnswer.safeParse(data);
-  if (!answer.success) throw new ProviderError("no_answer", status);
+  if (!answer.success) {
+    // OpenRouter can send a model's error, e.g. a rate limit, inside a 200.
+    const code = errorBody.safeParse(data).data?.error.code;
+    throw code ? new ProviderError(kindForStatus(code), code) : new ProviderError("no_answer", status);
+  }
   return answer.data;
 }
