@@ -81,6 +81,8 @@ export interface RankedModel {
   /** 0–100, where 100 is the best match in this list. */
   matchScore: number;
   why: string;
+  /** "Why this model?": its place, then what counted towards its score, the biggest factor first. */
+  reasons: string[];
 }
 
 export interface RecommendRequest {
@@ -149,7 +151,7 @@ export function formatModelPrice(m: Pick<RankedModel, "pricePerMillion" | "price
   return m.pricePerMillion === 0 ? "Free" : `${usd(m.pricePerMillion)} / 1M tokens`;
 }
 
-export function formatContext(tokens: number | null): string | null {
-  if (!tokens) return null;
-  return tokens >= 1_000_000 ? `${Math.round(tokens / 100_000) / 10}M context` : `${Math.round(tokens / 1000)}K context`;
-}
+export const formatTokens = (tokens: number): string =>
+  tokens >= 1_000_000 ? `${Math.round(tokens / 100_000) / 10}M` : `${Math.round(tokens / 1000)}K`;
+
+export const formatContext = (tokens: number | null): string | null => (tokens ? `${formatTokens(tokens)} context` : null);

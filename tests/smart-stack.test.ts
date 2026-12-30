@@ -121,6 +121,7 @@ describe("POST /router/recommend", () => {
       qualityBadge: "Flagship",
       matchScore: expect.any(Number),
       why: expect.stringMatching(/^Top benchmark scores for code.*\.$/),
+      reasons: expect.arrayContaining(["Matches your job: Coding (can use tools, reasons step by step)"]),
     });
     const scores = r.rankedModels.map((m) => m.matchScore);
     expect(scores[0]).toBe(100);
@@ -204,6 +205,84 @@ describe("POST /router/recommend", () => {
     const r = await rank({ job: "coding" });
     expect(r).toMatchObject({ source: "built-in", scannedCount: 8 });
     expect(r.matchCount).toBeGreaterThan(3);
+  });
+});
+
+describe("why this model?", () => {
+  const LISTED = new Date(Date.now() - 30 * 86_400_000).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+  const reasons = async (id: string, body: object) => (await rank(body)).rankedModels.find((m) => m.id === id)!.reasons;
+
+  it("gives the place, the job fit, then every factor with its real value, the biggest first", async () => {
+    const r = await rank({ job: "coding" });
+    const { rank: place, reasons: why } = r.rankedModels.find((m) => m.id === "lab-c/swift-flash")!;
+    expect(why).toEqual([
+      `Ranked #${place} of ${r.matchCount} for Coding`,
+      "Matches your job: Coding (can use tools, reasons step by step)",
+      "Benchmarks: Artificial Analysis coding 35, Artificial Analysis overall 35",
+      "Price: $0.30 / 1M input tokens, $0.30 / 1M output tokens",
+      `Listed since ${LISTED} (newer models score higher)`,
+      "Speed type: Fast, going by its name (not a speed test)",
+      "Context: 1M tokens",
+    ]);
+  });
+
+  it("numbers every model as the list does", async () => {
+    const r = await rank({ job: "agents", filters: ["cheaper", "faster"] });
+    for (const m of r.rankedModels) {
+      expect(m.reasons[0]).toBe(`Ranked #${m.rank} of ${r.matchCount} for AI Agents with your “Cheaper” and “Faster” priorities`);
+    }
+  });
+
+  it("follows the priorities: their factor moves up and gets its own place", async () => {
+    const cheap = await rank({ job: "coding", filters: ["cheaper"] });
+    const of = (id: string) => cheap.rankedModels.find((m) => m.id === id)!.reasons;
+    expect(of("lab-f/gift:free")[2]).toBe(`Free model (#1 of ${cheap.matchCount} on price)`);
+    expect(of("lab-d/tiny-mini")[2]).toBe(`Price: $0.02 / 1M input tokens, $0.02 / 1M output tokens (#2 of ${cheap.matchCount} on price)`);
+    // Two models at $1
+    expect(of("lab-j/watcher")[2]).toContain(`(tied #4 of ${cheap.matchCount} on price)`);
+
+    expect((await reasons("lab-c/swift-flash", { job: "coding", filters: ["faster"] }))[2]).toMatch(/^Speed type: Fast/);
+    expect((await reasons("lab-a/genius", { job: "coding", filters: ["highest_quality"] }))[2]).toMatch(/overall 60 \(#1 of \d+ on quality\)$/);
+    expect((await reasons("lab-a/genius", { job: "coding", filters: ["long_context"] }))[3]).toBe("Context: 1M tokens");
+  });
+
+  it("mentions visuals only when they count", async () => {
+    expect(await reasons("lab-j/watcher", { job: "coding", filters: ["high_quality_visuals"] })).toContain("Visuals: reads video");
+    expect((await reasons("lab-j/watcher", { job: "coding" })).join()).not.toContain("Visuals");
+  });
+
+  it("follows the job, and says when a model only half fits", async () => {
+    expect(await reasons("lab-h/painter", { job: "image" })).toContain("Matches your job: Image (makes images)");
+    expect(await reasons("lab-j/watcher", { job: "image" })).toContain("Partly matches your job: Image (reads images, but doesn’t make them)");
+    expect(await reasons("lab-k/composer", { job: "music" })).toEqual(expect.arrayContaining(["Matches your job: Music & Audio (makes audio, music is in its description)", "Price: $0.10 / request"]));
+    // No finance or coding words: writing only looks at the overall result
+    expect(await reasons("lab-e/steady", { job: "writing" })).toContain("Benchmarks: Artificial Analysis overall 40");
+  });
+
+  it("explains a description by the jobs and words found in it", async () => {
+    const why = await reasons("lab-e/steady", { customPrompt: "steady solana trading bot" });
+    expect(why.slice(1, 4)).toEqual([
+      "Matches your description: Trading & Crypto (can use tools, reasons step by step)",
+      "Matches your description: AI Agents (can use tools, gives structured answers, reasons step by step)",
+      // Already a perfect fit, so its name adds nothing
+      "Benchmarks: Artificial Analysis finance 40, Artificial Analysis overall 40",
+    ]);
+    const shop = await reasons("lab-e/steady", { customPrompt: "steady chat for my shop" });
+    expect(shop[0]).toMatch(/^Ranked #\d+ of \d+$/);
+    expect(shop[1]).toBe("Its listing mentions “steady”");
+    expect((await reasons("lab-b/flagship", { customPrompt: "steady chat for my shop" })).join()).not.toContain("listing mentions");
+  });
+
+  it("never makes up a number: no benchmark, context or live price means none is shown", async () => {
+    expect(await reasons("lab-g/plain", { job: "writing" })).toContain("Quality: no benchmark results yet, so it gets a cautious estimate from its price and age");
+    vi.stubGlobal("fetch", async () => Promise.reject(new Error("offline")));
+    resetCatalogue();
+    const r = await rank({ job: "coding", filters: ["cheaper"] });
+    expect(r.source).toBe("built-in");
+    for (const { reasons: why } of r.rankedModels) {
+      expect(why).toContain("Price: the live price is unavailable right now, so a sample price was used");
+      expect(why.join()).not.toMatch(/\$|Context|Listed since|Benchmarks|undefined|null|NaN/);
+    }
   });
 });
 

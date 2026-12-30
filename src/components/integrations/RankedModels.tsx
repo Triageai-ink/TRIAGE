@@ -65,10 +65,20 @@ export default function RankedModels({ models, smartPicks, mode, selected, onTog
               </span>
             </>
           );
-          const cls = `ig-model${on ? " is-on" : ""}${choosing && !on && full ? " is-full" : ""}`;
           return (
-            <li key={m.id}>
-              {choosing ? <label className={`${cls} ig-model--pick`}>{body}</label> : <div className={cls}>{body}</div>}
+            <li key={m.id} className={`ig-model${choosing ? " ig-model--pick" : ""}${on ? " is-on" : ""}${choosing && !on && full ? " is-full" : ""}`}>
+              {choosing ? <label className="ig-model__row">{body}</label> : <div className="ig-model__row">{body}</div>}
+              {/* Outside the label, so opening it never picks the model */}
+              <details className="ig-why">
+                <summary className="ig-why__summary">
+                  Why this model?<span className="sr-only"> {m.name}</span>
+                </summary>
+                <ul className="ig-why__list">
+                  {m.reasons.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+              </details>
             </li>
           );
         })}
