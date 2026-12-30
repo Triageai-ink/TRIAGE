@@ -6,10 +6,11 @@
  * or can't be reached, so pages handle failures in one way.
  */
 import type { ApiKeyRecord, CreateKeyResponse, ListKeysResponse } from "@/lib/integrations";
-import { PREFERRED_FREE, type JobId, type KeyStack, type RecommendRequest, type RecommendResponse } from "@/lib/smart-router";
+import { MAX_STACK, PREFERRED_FREE, type JobId, type KeyStack, type KnownModel, type RecommendRequest, type RecommendResponse } from "@/lib/smart-router";
 import type { PaymentRequiredResponse } from "@/lib/payments";
 import { WALLET_REQUIRED, type NonceResponse, type SessionResponse, type VerifyRequest } from "@/lib/auth";
 import type { ApiError, ApiIssue } from "@/lib/api";
+import type { ListModelsResponse } from "@/types/triage";
 
 const BASE = "/api/v1";
 
@@ -69,6 +70,33 @@ export const logout = (): Promise<SessionResponse> => request("/auth/logout", { 
 /** Every model that fits a job, ranked. Needs no wallet. */
 export function recommendModels(req: RecommendRequest, signal?: AbortSignal): Promise<RecommendResponse> {
   return request("/router/recommend", { ...json("POST", req), signal });
+}
+
+/**
+ * Checks the models of a shared link against the live list, and keeps the
+ * first MAX_STACK the builder could offer, in order. Throws when the live list
+ * is unavailable, because then nothing says which models are real.
+ */
+export async function checkSharedModels(ids: string[], signal?: AbortSignal): Promise<{ models: KnownModel[]; skipped: number; overLimit: number }> {
+  const { source, models: listed }: ListModelsResponse = await request("/models", { signal });
+  if (source === "built-in") {
+    throw new ApiClientError("The live model list is unavailable right now, so the models in this link can’t be checked.", 503, "models_unavailable");
+  }
+  // Models without a job are ones the router never offers, such as those about to be retired.
+  const usable = new Map(listed.filter((m) => m.job_tags.length).map((m) => [m.id, m]));
+  const found = ids.flatMap((id) => usable.get(id) ?? []);
+  const kept = found.slice(0, MAX_STACK);
+
+  // The list has no price for models that charge per request; a ranking for a job they do has it.
+  const jobs = new Set(kept.filter((m) => m.pricing.blendedPer1M === null).map((m) => m.job_tags[0]));
+  const rankings = await Promise.all([...jobs].map((job) => recommendModels({ job }, signal)));
+  const ranked = new Map(rankings.flatMap((r) => r.rankedModels).map((m) => [m.id, m]));
+
+  return {
+    models: kept.map((m) => ranked.get(m.id) ?? { id: m.id, name: m.name, pricePerMillion: m.pricing.blendedPer1M, pricePerRequest: null }),
+    skipped: ids.length - found.length,
+    overLimit: found.length - kept.length,
+  };
 }
 
 /* ------------------------------------------------------------------ */
