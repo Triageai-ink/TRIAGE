@@ -93,7 +93,8 @@ describe("/integrations", () => {
   it("covers every platform with something to copy, and links to the Router", () => {
     const out = page("/integrations", IntegrationsPage);
     for (const t of ["Plug Triage Into Anything.", "Drop one base URL and key into your favorite tools in 60 seconds.", "Need a key?", "Build one in Router"]) expect(text(out)).toContain(t);
-    expect(out.match(/role="tab"/g)).toHaveLength(5);
+    expect(out.match(/aria-label="Platform">.*?<\/div>/)![0].match(/role="tab"/g)).toHaveLength(5);
+    expect(out.match(/aria-label="Coding tool">.*?<\/div>/)![0].match(/role="tab"/g)).toHaveLength(3);
     expect(out).not.toMatch(/MCP|x402|sandbox|simulated|preview/i);
     for (const p of PLATFORMS) {
       const code = p.steps.flatMap((s) => s.copy ?? []).map((c) => c.code).join("\n");
