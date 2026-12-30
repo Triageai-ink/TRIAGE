@@ -13,11 +13,11 @@ import {
   type FilterId,
   type JobId,
   type KeyStack,
-  type RankedModel,
+  type KnownModel,
   type RecommendResponse,
   type RoutingMode,
 } from "@/lib/smart-router";
-import { ApiClientError, createFreeKey, createKey, recommendModels, updateKeyStack } from "@/lib/api-client";
+import { ApiClientError, checkSharedModels, createFreeKey, createKey, recommendModels, updateKeyStack } from "@/lib/api-client";
 import {
   CheckoutError,
   checkoutProvider,
@@ -28,11 +28,13 @@ import {
   waitForPayment,
   type PendingPayment,
 } from "@/lib/usdc-checkout";
+import { readStackLink, skippedNote, type SharedStack } from "@/lib/stack-link";
 import { walletErrorMessage } from "@/lib/wallet";
 import { useWallet } from "@/components/wallet/useWallet";
 import { useWalletDialog } from "@/components/wallet/WalletProvider";
 import CheckoutSummary from "./CheckoutSummary";
 import RankedModels from "./RankedModels";
+import ShareStack from "./ShareStack";
 
 /** Waits for a pause in typing before ranking again. */
 const TYPING_MS = 400;
@@ -113,7 +115,12 @@ export default function KeyBuilder({ owner, sessionLoading, keys, editing, onCre
   const [attempt, setAttempt] = useState(0);
   const [showAll, setShowAll] = useState(false);
   /** Every model seen so far, for chosen ones that a new ranking leaves out. */
-  const [known, setKnown] = useState<Record<string, RankedModel>>({});
+  const [known, setKnown] = useState<Record<string, KnownModel>>({});
+
+  /** The stack in the page's address: null when it can't be read, undefined without one. */
+  const [shared, setShared] = useState<SharedStack | null | undefined>(undefined);
+  const [sharedCheck, setSharedCheck] = useState<{ busy: boolean; error: string | null; skipped: string | null }>({ busy: false, error: null, skipped: null });
+  const [sharedAttempt, setSharedAttempt] = useState(0);
 
   const [name, setName] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -126,6 +133,41 @@ export default function KeyBuilder({ owner, sessionLoading, keys, editing, onCre
   /** Payments sent from this browser whose key hasn't been made yet. */
   const [payments, setPayments] = useState<PendingPayment[]>([]);
   useEffect(() => setPayments(pendingPayments(owner)), [owner]);
+
+  // Opening a shared link only fills in the choices below. Making a key or paying still takes a click.
+  useEffect(() => {
+    if (editing) return;
+    const link = readStackLink(window.location.search);
+    setShared(link);
+    if (!link) return;
+    setJob(link.job);
+    setFilters(link.filters);
+    setMode(link.routingMode);
+    // Empty, not the smart picks, until the link's own models have been checked
+    if (link.routingMode === "preselected") setChosen([]);
+  }, [editing]);
+
+  useEffect(() => {
+    if (!shared) return;
+    const { modelIds, malformed } = shared;
+    if (!modelIds.length) {
+      setSharedCheck({ busy: false, error: null, skipped: skippedNote(malformed, 0) });
+      return;
+    }
+    const abort = new AbortController();
+    setSharedCheck({ busy: true, error: null, skipped: null });
+    checkSharedModels(modelIds, abort.signal)
+      .then(({ models, skipped, overLimit }) => {
+        if (abort.signal.aborted) return;
+        setKnown((k) => ({ ...Object.fromEntries(models.map((m) => [m.id, m])), ...k }));
+        if (models.length) setChosen(models.map((m) => m.id));
+        setSharedCheck({ busy: false, error: null, skipped: skippedNote(malformed + skipped, overLimit) });
+      })
+      .catch((e: unknown) => {
+        if (!abort.signal.aborted) setSharedCheck({ busy: false, error: e instanceof Error ? e.message : String(e), skipped: null });
+      });
+    return () => abort.abort();
+  }, [shared, sharedAttempt]);
 
   /** A free key only runs free models, so only those are offered when it is edited. */
   const freeKey = editing?.spendCapUsd === 0;
@@ -169,13 +211,15 @@ export default function KeyBuilder({ owner, sessionLoading, keys, editing, onCre
   const totalUsd = subtotal === null ? null : paymentQuote(subtotal).totalUsd;
   const due = !editing && !!totalUsd;
   /** Moments when a click couldn't do what the button says. */
-  const waiting = sessionLoading || (usesPicks && ranked.busy);
+  const waiting = sessionLoading || sharedCheck.busy || (usesPicks && ranked.busy);
   const suggestedName = defaultKeyName(job, !totalUsd, keys.filter((k) => !k.revoked).map((k) => k.name));
   /** Sent, but its key hasn't been made: the next paid key uses it instead of paying again. */
   const paid = payments[0];
   const clearFormError = () => setErrors((e) => (e.form ? { ...e, form: undefined } : e));
 
   const toggleModel = (modelId: string) => {
+    // The link's models are about to replace whatever is checked
+    if (sharedCheck.busy) return;
     clearFormError();
     if (selected.includes(modelId)) setChosen(selected.filter((m) => m !== modelId));
     else if (selected.length < MAX_STACK) setChosen([...selected, modelId]);
@@ -337,6 +381,29 @@ export default function KeyBuilder({ owner, sessionLoading, keys, editing, onCre
         </p>
       )}
 
+      {!editing && shared !== undefined && (
+        <div className="ig-build__editing" role="status">
+          {shared === null ? (
+            "This stack link is broken or incomplete, so nothing was loaded from it. You can build your own stack below."
+          ) : sharedCheck.busy ? (
+            "Loading the shared stack…"
+          ) : sharedCheck.error ? (
+            <>
+              {sharedCheck.error}{" "}
+              <button type="button" className="ig-link" onClick={() => setSharedAttempt((n) => n + 1)}>
+                Try again
+              </button>
+            </>
+          ) : (
+            <>
+              Stack shared via link. Review and create your key.
+              {sharedCheck.skipped && ` ${sharedCheck.skipped}`}
+              {shared.job === "custom" && " The job was described in the sender’s own words, which links leave out."}
+            </>
+          )}
+        </div>
+      )}
+
       {!editing && (
         <div className="ig-free">
           <div className="ig-free__text">
@@ -483,6 +550,13 @@ export default function KeyBuilder({ owner, sessionLoading, keys, editing, onCre
             showAll={showAll}
             onShowAll={setShowAll}
             busy={ranked.busy}
+          />
+        )}
+        {!editing && (
+          <ShareStack
+            // Auto Route picks its models live, so its link only has models if the user chose some
+            stack={sharedCheck.busy || (mode === "preselected" && (outdated || !selected.length)) ? null : { job, filters, routingMode: mode, selectedModels: mode === "auto" ? (chosen ?? []) : selected }}
+            described={job === "custom" && !!description}
           />
         )}
       </div>

@@ -85,6 +85,9 @@ export interface RankedModel {
   reasons: string[];
 }
 
+/** Enough to name and price a chosen model that isn't in the ranking on screen. */
+export type KnownModel = Pick<RankedModel, "id" | "name" | "pricePerMillion" | "pricePerRequest">;
+
 export interface RecommendRequest {
   job?: JobId;
   customPrompt?: string;
@@ -117,8 +120,12 @@ export const filtersSchema = z
   .max(50)
   .transform(unique);
 export const routingModeSchema = z.enum(["auto", "preselected"], 'routingMode must be "auto" or "preselected".');
+const MODEL_ID = /^~?[\w.-]+\/[\w.-]+(:[\w.-]+)?$/;
+const MODEL_ID_MAX = 120;
+/** Whether text has the shape of a model id. It may still not exist. */
+export const isModelId = (text: string): boolean => text.length <= MODEL_ID_MAX && MODEL_ID.test(text);
 export const selectedModelsSchema = z
-  .array(z.string().trim().max(120).regex(/^~?[\w.-]+\/[\w.-]+(:[\w.-]+)?$/, 'Use full model ids, e.g. "openai/gpt-4o-mini".'))
+  .array(z.string().trim().max(MODEL_ID_MAX).regex(MODEL_ID, 'Use full model ids, e.g. "openai/gpt-4o-mini".'))
   .max(MAX_STACK, `You can combine up to ${MAX_STACK} models in one key.`)
   .transform(unique);
 
