@@ -8,8 +8,10 @@
  */
 import type { CatalogueModel, ComplexityTierId, ListedModel, TriageTier } from "@/types/triage";
 import {
+  FILTERS,
   formatContext,
   formatModelPrice,
+  formatTokens,
   JOBS,
   type FilterId,
   type JobId,
@@ -189,10 +191,7 @@ function bestScores({ traits }: Catalogue): Best {
 }
 
 const fromElo = (elo: number) => clamp((elo - 900) / 640);
-const mean = (values: (number | undefined)[]): number | null => {
-  const known = values.filter((v) => v !== undefined);
-  return known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
-};
+const mean = (values: number[]): number | null => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
 
 /** 1 for free, about 0.5 at $1, near 0 at $30 per 1M tokens. */
 function priceScore({ model, traits }: Candidate): number {
@@ -203,27 +202,34 @@ function priceScore({ model, traits }: Candidate): number {
 
 const recency = (t: ModelTraits, now: number) => (t.createdAt === null ? 0.5 : clamp(1 - (now - t.createdAt) / (540 * DAY_MS)));
 
+type Benchmark = keyof ModelTraits["scores"];
+
 interface Quality {
   value: number;
   /** False when no benchmark covers it and `value` is an estimate. */
   measured: boolean;
+  /** The benchmarks behind `value`. Empty when it is only a guess from price and age. */
+  from: Benchmark[];
+}
+
+/** The benchmarks that say how good a model is at a job. */
+function benchmarksFor(t: ModelTraits, job: PresetJob | undefined): Benchmark[] {
+  if (makesMedia(t)) return ["imageElo"];
+  if (job === "coding") return ["coding", "codeElo", "overall"];
+  if (job === "trading") return ["finance", "overall"];
+  if (job === "agents") return ["overall", "coding"];
+  return ["overall"];
 }
 
 function quality(c: Candidate, job: PresetJob | undefined, best: Best, now: number): Quality {
   const { scores } = c.traits;
-  const overall = scores.overall === undefined ? undefined : scores.overall / best.overall;
-  const coding = scores.coding === undefined ? undefined : scores.coding / best.coding;
-  const codeElo = scores.codeElo === undefined ? undefined : fromElo(scores.codeElo);
-  let value: number | null;
-  if (makesMedia(c.traits)) value = scores.imageElo === undefined ? null : fromElo(scores.imageElo);
-  else if (job === "coding") value = mean([coding, codeElo, overall]);
-  else if (job === "trading") value = mean([scores.finance === undefined ? undefined : scores.finance / best.finance, overall]);
-  else if (job === "agents") value = mean([overall, coding]);
-  else value = overall ?? null;
-  if (value !== null) return { value, measured: true };
+  const from = benchmarksFor(c.traits, job).filter((b) => scores[b] !== undefined);
+  const value = mean(from.map((b) => (b === "codeElo" || b === "imageElo" ? fromElo(scores[b]!) : scores[b]! / best[b])));
+  if (value !== null) return { value, measured: true, from };
   // Newer and pricier models tend to be stronger. Kept low, so that a proven model wins.
   const guess = 0.15 + 0.3 * (1 - priceScore(c)) + 0.2 * recency(c.traits, now);
-  return { value: codeElo === undefined ? guess : Math.max(guess, codeElo * 0.85), measured: false };
+  const codeElo = scores.codeElo === undefined ? 0 : fromElo(scores.codeElo) * 0.85;
+  return codeElo > guess ? { value: codeElo, measured: false, from: ["codeElo"] } : { value: guess, measured: false, from: [] };
 }
 
 const speedOf = ({ model, traits }: Candidate): SpeedBadge =>
@@ -341,6 +347,123 @@ function explain(s: Scored, wish: Wish): string {
 }
 
 /* ------------------------------------------------------------------ */
+/* "Why this model?"                                                   */
+/* ------------------------------------------------------------------ */
+
+/** Enough decimals to be exact: $3.00, but $0.075. */
+const exactUsd = (n: number) => `$${n.toFixed(Math.max(2, String(Number(n.toFixed(4))).split(".")[1]?.length ?? 0))}`;
+const LIST = new Intl.ListFormat("en-US");
+const quoted = (labels: string[]) => LIST.format(labels.map((l) => `“${l}”`));
+const jobLabel = (job: PresetJob) => JOBS.find((j) => j.id === job)!.label;
+
+/** What jobFit() saw in a model for a job, in words. */
+function fitDetails({ model, traits: t }: Candidate, job: PresetJob): string {
+  switch (job) {
+    case "image":
+      return t.output.includes("image") ? "makes images" : "reads images, but doesn’t make them";
+    case "video":
+      return t.output.includes("video") ? "makes video" : "watches video, but doesn’t make it";
+  }
+  const bits: string[] = [];
+  if (job === "music") bits.push(t.output.includes("audio") ? "makes audio" : "listens to audio, but doesn’t make it");
+  else if (job !== "writing") {
+    if (t.tools) bits.push("can use tools");
+    if (t.structured && job === "agents") bits.push("gives structured answers");
+    if (t.reasoning) bits.push("reasons step by step");
+  }
+  const hinted = NAME_HINT[job]?.test(`${model.id} ${t.description}`) && (job !== "music" || t.output.includes("audio"));
+  if (hinted) bits.push(`${job === "coding" ? "code" : job === "music" ? "music" : "writing or research"} is in its description`);
+  return bits.join(", ");
+}
+
+/** How well it does what the user is building: the part that scales the whole score. */
+function fitReasons(s: Scored, wish: Wish, job: JobId | null): string[] {
+  const out = wish.jobs.slice(0, 3).map((j, i) => {
+    const fit = jobFit(s, j);
+    const what = `${i === 0 && job === j ? "your job" : "your description"}: ${jobLabel(j)}`;
+    if (!fit) return `Doesn’t match ${what}`;
+    const details = fitDetails(s, j);
+    return `${fit >= GOOD_FIT ? "Matches" : "Partly matches"} ${what}${details && ` (${details})`}`;
+  });
+  // Words only count while there is room left for a better fit.
+  if (wish.words.length && s.fit > fitFor(s, { ...wish, words: [] })) {
+    const listing = `${s.model.id} ${s.model.name} ${s.model.provider} ${s.traits.description}`.toLowerCase();
+    out.push(`Its listing mentions ${quoted(wish.words.filter((w) => listing.includes(w)).slice(0, 3))}`);
+  }
+  return out;
+}
+
+const BENCHMARK_NAMES: Record<Benchmark, string> = {
+  overall: "Artificial Analysis overall",
+  coding: "Artificial Analysis coding",
+  finance: "Artificial Analysis finance",
+  codeElo: "Design Arena code rating",
+  imageElo: "Design Arena image rating",
+};
+
+function qualityReason({ quality: q, traits }: Scored): string {
+  if (!q.from.length) return "Quality: no benchmark results yet, so it gets a cautious estimate from its price and age";
+  const results = q.from.map((b) => `${BENCHMARK_NAMES[b]} ${Math.round(traits.scores[b]! * 10) / 10}`).join(", ");
+  return `Benchmarks: ${results}${q.measured ? "" : " (counts for less, as it has no other results)"}`;
+}
+
+function priceReason(s: Scored, samplePrices: boolean): string {
+  const { inputPer1M, outputPer1M, blendedPer1M } = s.model.pricing;
+  if (samplePrices) return "Price: the live price is unavailable right now, so a sample price was used";
+  if (isFree(s)) return "Free model";
+  if (blendedPer1M === null) return `Price: ${exactUsd(s.traits.perRequest)} / request`;
+  if (inputPer1M === null || outputPer1M === null) return `Price: ${exactUsd(blendedPer1M)} / 1M tokens`;
+  return `Price: ${exactUsd(inputPer1M)} / 1M input tokens, ${exactUsd(outputPer1M)} / 1M output tokens`;
+}
+
+const SPEED_REASON: Record<SpeedBadge, string> = {
+  Fast: "Speed type: Fast, going by its name (not a speed test)",
+  Balanced: "Speed type: Balanced (not named as a fast model, and doesn’t reason step by step)",
+  "Deep thinking": "Speed type: Deep thinking (reasons step by step, which usually takes longer)",
+};
+
+const MONTH = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+
+/** Explains every place in a ranking with the same weights and values that made it. `scored` is best first. */
+function reasonsFor(scored: Scored[], wish: Wish, job: JobId | null, samplePrices: boolean): string[][] {
+  const w = weightsFor(wish.filters);
+  const count = scored.length;
+  const chosen = FILTERS.filter((f) => wish.filters.has(f.id)).map((f) => f.label);
+  const goal = `${wish.jobs.length ? ` for ${jobLabel(wish.jobs[0])}` : ""}${
+    chosen.length ? ` with your ${quoted(chosen)} ${chosen.length > 1 ? "priorities" : "priority"}` : ""
+  }`;
+  /** A model's place on one part of the score, e.g. " (#2 of 40 on price)". */
+  const placeOn = (part: string, value: (s: Scored) => number) => {
+    const places = new Map<number, { place: number; shared: boolean }>();
+    const sorted = scored.map(value).sort((a, b) => b - a);
+    sorted.forEach((v, i) => places.set(v, { place: places.get(v)?.place ?? i + 1, shared: places.has(v) }));
+    return (s: Scored) => {
+      const { place, shared } = places.get(value(s))!;
+      return ` (${shared ? "tied " : ""}#${place} of ${count} on ${part})`;
+    };
+  };
+  const pricePlace = wish.filters.has("cheaper") && !samplePrices ? placeOn("price", priceScore) : () => "";
+  const qualityPlace = wish.filters.has("highest_quality") ? placeOn("quality", (s) => s.quality.value) : () => "";
+
+  return scored.map((s, i) => {
+    const { model, traits: t } = s;
+    const factors: [weight: number, text: string | null][] = [
+      [w.quality, qualityReason(s) + qualityPlace(s)],
+      [w.price, priceReason(s, samplePrices) + pricePlace(s)],
+      [w.visuals, `Visuals: ${t.output.some((o) => o === "image" || o === "video") ? "makes images or video" : t.input.includes("video") ? "reads video" : "reads images"}`],
+      [w.speed, SPEED_REASON[s.speed]],
+      [w.recency, t.createdAt === null ? null : `Listed since ${MONTH.format(t.createdAt)} (newer models score higher)`],
+      [w.context, model.contextLength ? `Context: ${formatTokens(model.contextLength)} tokens` : null],
+    ];
+    return [
+      `Ranked #${i + 1} of ${count}${goal}`,
+      ...fitReasons(s, wish, job),
+      ...factors.filter(([weight]) => weight > 0).sort(([a], [b]) => b - a).flatMap(([, text]) => text ?? []),
+    ];
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* Ranking                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -355,13 +478,20 @@ export interface Ranking {
   preselectedModelIds: string[];
 }
 
-export function rankModels(catalogue: Catalogue, { job, customPrompt, filters }: RankInput, now = Date.now()): Ranking {
+/** Every model that fits, best first. */
+function scoredFor(catalogue: Catalogue, { job, customPrompt, filters }: RankInput, now: number): { wish: Wish; scored: Scored[] } {
   const wish = wishFor(job, customPrompt, filters);
   const eligible = candidates(catalogue, now).filter((c) => passes(c, wish.filters));
   const scored = scoreAll(eligible, wish, bestScores(catalogue), now)
     .filter((s) => s.fit > 0)
     .sort(byScore);
+  return { wish, scored };
+}
+
+export function rankModels(catalogue: Catalogue, input: RankInput, now = Date.now()): Ranking {
+  const { wish, scored } = scoredFor(catalogue, input, now);
   const top = scored[0]?.score || 1;
+  const reasons = reasonsFor(scored, wish, input.job, catalogue.source === "built-in");
 
   return {
     rankedModels: scored.map((s, i) => ({
@@ -376,6 +506,7 @@ export function rankModels(catalogue: Catalogue, { job, customPrompt, filters }:
       qualityBadge: qualityBadge(s.quality),
       matchScore: Math.round((s.score / top) * 100),
       why: explain(s, wish),
+      reasons: reasons[i],
     })),
     preselectedModelIds: preselect(scored),
   };
@@ -492,5 +623,5 @@ export function orderStack(catalogue: Catalogue, ids: string[], input: RankInput
 /** Auto Route: the best models for a key's job and filters, leaving out ones that can't take this request. */
 export function autoPicks(catalogue: Catalogue, input: RankInput, needs: RequestNeeds): string[] {
   const able = catalogue.models.filter((model) => canServe({ model, traits: catalogue.traits.get(model.id)! }, needs));
-  return rankModels({ ...catalogue, models: able }, input).preselectedModelIds;
+  return preselect(scoredFor({ ...catalogue, models: able }, input, Date.now()).scored);
 }
