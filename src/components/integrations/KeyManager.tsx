@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useWalletSession } from "@/components/wallet/WalletSession";
 import { listKeys } from "@/lib/api-client";
 import type { ApiKeyRecord } from "@/lib/integrations";
+import { forgetKey, rememberKey, syncKey } from "@/lib/session-key";
 import KeyBuilder from "./KeyBuilder";
 import KeyReveal from "./KeyReveal";
 import KeysTable from "./KeysTable";
@@ -61,12 +62,20 @@ export default function KeyManager() {
     };
   }, [address, loading]);
 
-  const replace = (key: ApiKeyRecord) => update((s) => ({ keys: s.keys.map((k) => (k.id === key.id ? key : k)) }));
+  const replace = (key: ApiKeyRecord) => {
+    syncKey(key);
+    update((s) => ({ keys: s.keys.map((k) => (k.id === key.id ? key : k)) }));
+  };
+  // Dismissing says the key can't be seen again, so /integrations stops offering it too
+  const dismiss = () => {
+    forgetKey();
+    update(() => ({ revealed: null }));
+  };
 
   return (
     <div className="ig-stack">
       {/* First, so a new key is in view wherever it was made from: it takes the focus */}
-      {state.revealed && <KeyReveal {...state.revealed} onDismiss={() => update(() => ({ revealed: null }))} />}
+      {state.revealed && <KeyReveal {...state.revealed} onDismiss={dismiss} />}
 
       <div ref={builderRef} className="ig-builder-anchor">
         <KeyBuilder
@@ -76,7 +85,10 @@ export default function KeyManager() {
           sessionLoading={loading}
           keys={state.keys}
           editing={state.editing}
-          onCreated={(key, secret) => update((s) => ({ keys: [key, ...s.keys], revealed: { secret, name: key.name } }))}
+          onCreated={(key, secret) => {
+            rememberKey({ key, secret, owner: address });
+            update((s) => ({ keys: [key, ...s.keys], revealed: { secret, name: key.name } }));
+          }}
           onUpdated={(key) => {
             replace(key);
             update(() => ({ editing: null }));

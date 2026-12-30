@@ -478,3 +478,15 @@ a.btn-enter.ig-cta__btn { padding-left: 28px; padding-right: 28px; text-decorati
   .ig-pay { padding: 16px 14px; }
   .ig-guide__step { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }
+
+/* "Use Triage in your coding tool" */
+.ig-tools { margin-top: 28px; }
+.ig-tools .ig-guide__title { margin-bottom: 8px; }
+.ig-tools .ig-picked { margin-bottom: 0; }
+.ig-tools .ig-picked__empty { line-height: 1.6; }
+.ig-tools .ig-tools__none { margin: 0; }
+.ig-tools .ig-tabs { margin-top: 20px; }
+.ig-tools .ig-link { padding: 6px 0; }
+.ig-tools .link-quiet { font-size: inherit; }
+.ig-tools__model { max-width: 420px; margin-top: 14px; }
+.ig-tools__model .lb-select { width: 100%; }
